@@ -7,19 +7,27 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 import bridge_contour
+import bridge_light
 import bridge_paper
 import bridge_portal
+import bridge_postcard
 import bridge_surface
 import live_collage
-from overlay_paths import checked_output
 from live_collage import decoder, inspect_source, read_frame
+from overlay_paths import checked_output
 from PIL import Image, ImageDraw, ImageOps
 from render_reuse import digest, render_once
 from travel_templates import VIDEO, encode, local_source
 
 ENGINES = {
     name: module
-    for module in (bridge_contour, bridge_paper, bridge_portal, bridge_surface)
+    for module in (
+        bridge_contour,
+        bridge_paper,
+        bridge_portal,
+        bridge_surface,
+        bridge_light,
+    )
     for name in module.KINDS
 }
 ENGINES["crest"] = bridge_contour
@@ -176,12 +184,22 @@ def travel_card(size, params, card):
 def build(kind, size, params, mask=None, card=None):
     if kind not in KINDS or not isinstance(params, dict):
         raise ValueError("Choose a known effect and an object of parameters")
+    if params.get("style") == "postcard":
+        if mask is not None or card is not None:
+            raise ValueError(
+                "Postcard recipes use scene coordinates, not external masks or cards"
+            )
+        return bridge_postcard.build(
+            kind, size, {k: v for k, v in params.items() if k != "style"}
+        )
     if kind == "flight":
         if mask is not None:
             raise ValueError("flight uses card, not mask")
         return travel_card(size, params, card)
+    if kind == "focus_land" and card is not None:
+        return bridge_surface.build(kind, size, params, mask, card)
     if card is not None:
-        raise ValueError("Only flight accepts a card")
+        raise ValueError("Supply card only for flight or a stamp landing")
     if kind == "crest":
         rise = bridge_contour.build("skyline", size, params, mask)
 
@@ -338,7 +356,12 @@ def run(args, projects=None):
     ]
     engine = ENGINES.get(kind, bridge_contour)
     files.append(Path(engine.__file__))
-    if engine is bridge_surface:
+    if spec.get("params", {}).get("style") == "postcard":
+        files.extend(
+            Path(module.__file__)
+            for module in (bridge_postcard, bridge_contour, bridge_portal)
+        )
+    elif engine in (bridge_surface, bridge_light):
         files.append(Path(bridge_contour.__file__))
     if args.reuse:
         reused = render_once(dest, settings, files, produce)
@@ -360,7 +383,7 @@ def run(args, projects=None):
         "reused": reused,
         "sha256": digest(dest),
     }
-    if kind == "surface_pullback":
+    if kind in ("surface_pullback", "vessel"):
         result["peak_magnification"] = render.peak_magnification
     return result
 

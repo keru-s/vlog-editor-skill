@@ -77,7 +77,10 @@ class Graphics(unittest.TestCase):
         )
 
     def test_documented_bridges_join_the_actual_endpoints(self):
-        doc = (SKILL / "references/scene-bridges.md").read_text()
+        doc = "\n".join(
+            (SKILL / "references" / name).read_text()
+            for name in ("scene-bridges.md", "postcards.md")
+        )
         recipes = [json.loads(v) for v in re.findall(r'`(\{"kind":.*?\})`', doc)]
         self.assertTrue(recipes)
         for w, h in [(320, 180), (180, 320)]:
@@ -101,6 +104,23 @@ class Graphics(unittest.TestCase):
                     self.assertEqual(render(a, b, 0).tobytes(), a.tobytes())
                     self.assertEqual(render(a, b, 1).tobytes(), b.tobytes())
                     self.assertEqual(render(a, b, 0.42).size, size)
+
+    def test_hold_highlight_on_the_tracked_subject_before_the_handoff(self):
+        size = (480, 270)
+        a, b = (Image.new("RGB", size) for _ in range(2))
+        ImageDraw.Draw(b).ellipse((355, 130, 365, 140), fill="white")
+        shot = scene_bridge.build(
+            "light_match",
+            size,
+            {
+                "track": [[0, 0.1, 0.5], [0.45, 0.35, 0.5]],
+                "target": [0.75, 0.5],
+                "glow": 0,
+            },
+        )
+        frame = shot(a, b, 0.45)
+        self.assertIsNotNone(frame.crop((164, 131, 172, 139)).getbbox())
+        self.assertIsNone(frame.crop((350, 125, 370, 145)).getbbox())
 
     def test_running_handles_change_reuse_and_source_requirements(self):
         a, b = self.clip("a.mp4", 60), self.clip("b.mp4")
@@ -139,7 +159,7 @@ class Graphics(unittest.TestCase):
         a, b = self.p / "a.jpg", self.p / "b.jpg"
         Image.new("RGB", (1280, 720), "teal").save(a)
         Image.new("RGB", (1280, 720), "orange").save(b)
-        for kind in ("portal", "journal", "record", "nest"):
+        for kind in ("portal", "journal", "record", "nest", "album"):
             with self.subTest(kind=kind):
                 dest = self.p / f"{kind}.mov"
                 self.cli(
@@ -148,8 +168,7 @@ class Graphics(unittest.TestCase):
                     dest,
                     a,
                     b,
-                    "--title",
-                    "SEA",
+                    *(("--title", "SEA") if kind != "album" else ()),
                     "--preview",
                     "--frames",
                     "24",

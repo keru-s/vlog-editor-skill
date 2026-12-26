@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 from bridge_contour import number, pair, smooth
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 KINDS = frozenset({"focus_land", "surface_pullback"})
 FRAME = np.array([[0.0, 0.0], [1, 0], [1, 1], [0, 1]])
@@ -87,10 +87,41 @@ def _lay(base, image, plane, opacity, shadow=None, lift=0):
     return base
 
 
-def build(kind, size, params, mask):
+def _stamp(image, pose, approach, artwork):
+    # Fit a progressively tighter crop as the print changes aspect. Its
+    # perforations and any custom type travel in the same plane as the photo.
+    points = _corners(pose) * image.size
+    lengths = np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1)
+    ratio = (lengths[0] + lengths[2]) / (lengths[1] + lengths[3])
+    w, h = image.size
+    w, h = max(1, min(w, round(h * ratio))), max(1, min(h, round(w / ratio)))
+    if artwork is not None:
+        image = Image.blend(image, artwork, smooth((approach - 0.22) / 0.34))
+    unit = min(w, h)
+    border = round(unit * 0.06 * approach)
+    if not border:
+        return image
+    paper = Image.new("RGBA", (w, h), "#fff8e8")
+    paper.paste(
+        ImageOps.fit(image, (w - 2 * border, h - 2 * border), Image.Resampling.LANCZOS),
+        (border, border),
+    )
+    draw = ImageDraw.Draw(paper)
+    r = border * 0.43
+    for along, across, horizontal in [(w, h, True), (h, w, False)]:
+        n = round(along / (unit * 0.079))
+        for i in range(n):
+            for edge in (0, across - 1):
+                u = (i + 0.5) * along / n
+                x, y = (u, edge) if horizontal else (edge, u)
+                draw.ellipse((x - r, y - r, x + r, y + r), fill=(0, 0, 0, 0))
+    return paper
+
+
+def build(kind, size, params, mask, artwork=None):
     if kind not in KINDS or mask is not None:
         raise ValueError("Choose a surface transition with quad and no mask")
-    allowed = {"quad", "shadow"} if kind == "focus_land" else {"quad"}
+    allowed = {"quad", "shadow", "stamp"} if kind == "focus_land" else {"quad"}
     if not isinstance(params, dict) or set(params) - allowed:
         raise ValueError(f"Unsupported params for {kind}")
     if (
@@ -100,6 +131,11 @@ def build(kind, size, params, mask):
     ):
         raise ValueError("Expected a positive integer frame size")
     size = tuple(size)
+    stamp = params.get("stamp", False)
+    if type(stamp) is not bool:
+        raise ValueError("stamp must be a boolean")
+    if artwork is not None and not stamp:
+        raise ValueError("Custom stamp artwork needs stamp enabled")
     plane = _plane(params.get("quad"))
     scales = _pixel_scales(plane, size)
     if max(scales[:, 0] / scales[:, 1]) > 10:
@@ -139,9 +175,26 @@ def build(kind, size, params, mask):
         blur = min(size) * 0.017 * (1 - focus)
         room = b.filter(ImageFilter.GaussianBlur(blur)) if blur else b.copy()
         pose = frame * (1 - approach) + plane * approach
+        if stamp:
+            # The stamp takes its final shape while it is still close
+            # enough to read. Keep it centred during the change of aspect.
+            quad = _corners(plane)
+            span = np.linalg.norm(np.roll(quad, -1, axis=0) - quad, axis=1)
+            aspect = (span[0] + span[2]) / (span[1] + span[3])
+            sx, sy = min(1, aspect), min(1, 1 / aspect)
+            morph = smooth(approach / 0.44)
+            face = np.array([[sx, 0, (1 - sx) / 2], [0, sy, (1 - sy) / 2], [0, 0, 1]])
+            pose += (face - frame) * morph * (1 - approach)
         tilt = math.sin(math.pi * approach) * 0.10
         pose = pose @ np.array([[1 + tilt / 2, 0, 0], [tilt / 2, 1, 0], [tilt, 0, 1]])
-        return _lay(room, a, pose, visible, shadow, lift)
+        return _lay(
+            room,
+            _stamp(a, pose, approach, artwork) if stamp else a,
+            pose,
+            visible,
+            shadow,
+            lift,
+        )
 
     if kind == "surface_pullback":
         render.peak_magnification = round(float(magnification), 2)

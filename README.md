@@ -14,7 +14,7 @@ Agent 负责看、听、选片和设计剪法。脚本保存素材身份、时�
 
 [![主题花字、手账、动态拼图、相纸套娃、镂空片名、唱片、弹字、航线和票根的合成示例](docs/graphics.jpg)](docs/graphics.mp4)
 
-[看动态样片](docs/graphics.mp4) · [花字与透明层](skills/vlog-editor/references/graphics.md) · [按实物选转场](skills/vlog-editor/references/scene-bridges.md) · [旅行模板](skills/vlog-editor/references/travel-templates.md) · [Live 拼图](skills/vlog-editor/references/live-photo.md) · [路线与票根](skills/vlog-editor/references/hyperframes.md)
+[旅行邮册的 27 处逐镜设计与乐句换景](skills/vlog-editor/references/postcards.md) · [看动态样片](docs/graphics.mp4) · [花字与透明层](skills/vlog-editor/references/graphics.md) · [按实物选转场](skills/vlog-editor/references/scene-bridges.md) · [旅行模板](skills/vlog-editor/references/travel-templates.md) · [Live 拼图](skills/vlog-editor/references/live-photo.md) · [路线与票根](skills/vlog-editor/references/hyperframes.md)
 
 图和视频用合成插画演示工具，多个效果连续展示。剪实拍时根据内容选用，按原片光色调整，保留原声和独立图层。套用前先看同一剪点的直切。
 

@@ -14,7 +14,7 @@ npx skills add "$repo" --skill vlog-editor -a codex -y
 diff -qr "$repo/skills/vlog-editor" .agents/skills/vlog-editor
 ```
 
-安装目录只需要 SKILL.md、LICENSE、Python 项目与锁文件、scripts 和 references。检查 Git 快照中没有媒体、个人路径、测试输出或凭据。按[环境说明](../skills/vlog-editor/references/setup.md)在新工作区运行命令。
+安装目录包含 SKILL.md、许可与第三方声明、Python 项目与锁文件、scripts、references、模板与字体。检查发布快照中没有私人媒体、个人路径、测试输出或凭据。按[环境说明](../skills/vlog-editor/references/setup.md)在新工作区运行命令。
 
 ## 代表性任务
 
@@ -37,6 +37,6 @@ diff -qr "$repo/skills/vlog-editor" .agents/skills/vlog-editor
 
 ## 创作工具
 
-- 全套开发测试用 README 的 `--all-extras` 命令。按文档读取场景 JSON，以横竖两种画幅核对起止画面。单独验证视频把手、复用冲突、过短拼图输入、链接、花字透明度和四种模板的实际解码。不对配色或剪法设断言。
+- 全套开发测试用 README 的 `--all-extras` 命令。按文档读取场景 JSON，以横竖两种画幅核对起止画面。单独验证视频把手、复用冲突、过短拼图输入、链接、花字透明度和五种模板的实际解码。不对配色或剪法设断言。
 - 有本机浏览器时，启用 `VLOG_TEST_LOCAL_MOTION=1`。在临时项目渲染透明票根，登记后复用，修改设计源验证不会被覆盖。无浏览器时仅凭排版计划无法确认画面。
 - [样片](graphics.mp4)的底图是合成插画。花字和遮挡层从 4K60 透明 MOV 合成，四种旅行模板、动态窗口和实景衔接用 720p60 试样，路线、票根、标注、标题和角标用离线浏览器渲染 1080p30 试样。合集压至 540p30、无声，供辨认动作，不能检查正式成片的音画同步或 4K 清晰度。

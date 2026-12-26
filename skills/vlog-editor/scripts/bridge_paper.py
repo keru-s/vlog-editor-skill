@@ -181,8 +181,15 @@ def _proofs(kind, size, options):
     directions = options.get("directions", default_directions)
     if not isinstance(directions, list) or len(directions) != count:
         raise ValueError("directions must supply a movement direction per cell")
+    leaving = options.get("exit", False)
+    if type(leaving) is not bool:
+        raise ValueError("exit must be a boolean")
     offsets = [
-        _outside(box, size, OPPOSITE[_direction(direction)])
+        _outside(
+            box,
+            size,
+            _direction(direction) if leaving else OPPOSITE[_direction(direction)],
+        )
         for box, direction in zip(boxes, directions, strict=True)
     ]
     order = options.get("order", default_order)
@@ -197,6 +204,13 @@ def _proofs(kind, size, options):
     )
 
     def render(a, b, t):
+        if leaving:
+            out = Image.blend(a, b, _smooth(t / 0.14))
+            for rank, j in enumerate(order):
+                progress = _smooth((t - rank / (count - 1) * 0.32) / 0.68)
+                box = boxes[j]
+                out.paste(a.crop(box), _offset(box[:2], offsets[j], progress))
+            return out
         # Each piece samples its exact final rectangle. The incoming frame
         # supplies any space between pieces once the pieces have settled.
         base = Image.blend(a, paper, _smooth(t / 0.43))
@@ -279,8 +293,8 @@ def build(kind, size, options, mask):
     fields = {
         "curtain": {"direction"},
         "herd": {"direction", "outline", "color"},
-        "proofs": {"cells", "directions", "order", "paper"},
-        "swing": {"cells", "directions", "order", "paper"},
+        "proofs": {"cells", "directions", "order", "paper", "exit"},
+        "swing": {"cells", "directions", "order", "paper", "exit"},
         "dog": {"destination", "scale", "angle", "paper", "border"},
         "medallion": {"direction", "angle"},
     }
