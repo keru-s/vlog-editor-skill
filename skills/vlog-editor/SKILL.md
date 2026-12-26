@@ -4,7 +4,7 @@ license: MIT (see LICENSE and THIRD_PARTY_NOTICES.md)
 compatibility: Python 3.12, uv, FFmpeg and ffprobe. Editing requires Editroom on Apple silicon macOS 14 or later.
 metadata:
   version: "0.1.0"
-description: 旅行 Vlog 建库、找镜头与原声、选片、拆参考片、编排故事、配乐与混音、字幕与动效、Editroom 粗剪和精剪、局部改片、故障诊断与 4K60 交付。
+description: 旅行 Vlog 首次配置与新建项目、建库、找镜头与原声、选片、拆参考片、编排故事、配乐与混音、字幕与动效、Editroom 粗剪和精剪、局部改片、故障诊断与 4K60 交付。
 ---
 
 # 旅行 Vlog
@@ -21,6 +21,7 @@ description: 旅行 Vlog 建库、找镜头与原声、选片、拆参考片、�
 
 | 任务 | 走到哪里 |
 | --- | --- |
+| 首次使用、创建项目或指定原片 | 按[首次使用](references/setup.md)引导用户，代建或接续项目。只检查环境时不读素材。 |
 | 新片、从头重剪 | [建库与选片](#建库与选片) → [完整粗剪](#完整粗剪)。主剪自主选片、试配，交完整有声 Demo。用户确认整版后进入[精剪与交付](#精剪与交付)。 |
 | 续剪、局部修改、[短版或改画幅](references/editorial.md#短版与改画幅) | 按[版本与确认](references/editroom.md#版本与确认)找回工作 `.room`。局部修改沿用当前授权，复查改动、两侧和锁定项。另剪保留原版，重排故事先交新 Demo。 |
 | 盘点、建库、找片或找原声 | 只做[对应的素材任务](#建库与选片)。 |

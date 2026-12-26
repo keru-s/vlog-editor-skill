@@ -2,6 +2,10 @@
 
 **让剪辑 Agent 从旅行照片、视频和现场声里找到故事，交给你一条完整的 Demo 和一份能继续改的 Editroom 时间线。**
 
+**[Agent 入门指南](AGENTS.md)** · 想让 Agent 帮你安装？复制下面这句话给能操作你电脑的 Agent。
+
+> 请读 https://github.com/keru-s/vlog-editor-skill 的 AGENTS.md，帮我安装并检查环境，再引导我建第一个项目。先不要扫描素材。
+
 比如，你记得朋友在海边喊了一句「鞋湿了」，却想不起拍在哪一段。你可以让 Agent 先找出原声，再从同一事件里选出更清楚的画面。下一次换个剪法，已记录的动作、台词、源时间和排除决定都能复用。
 
 [安装](#安装) · [第一次剪片](#第一次剪片) · [工作流程](skills/vlog-editor/SKILL.md) · [工具清单](skills/vlog-editor/scripts/README.md) · [测试范围](skills/vlog-editor/VALIDATION.md)
@@ -56,7 +60,9 @@ uv run --project "$VLOG_SKILL" --frozen python -B "$VLOG_SKILL/scripts/media_lib
 
 ### 3. 准备原片和项目
 
-在工作区创建 `projects/my-trip/PROJECT.md`，写入以下内容。把示例路径换成实际原片目录的**绝对路径**。每趟旅行使用独立文件夹。
+你可以直接告诉 Agent「项目叫海边周末，原片在这个文件夹，先建库」，并附上文件夹路径。Agent 会帮你建项目。
+
+如果想手动配置，在工作区创建 `projects/my-trip/PROJECT.md`，写入以下内容。把示例路径换成实际原片目录的**绝对路径**。每趟旅行使用独立文件夹。
 
 ```markdown
 ---
@@ -88,6 +94,8 @@ media_root: "/path/to/originals"
 - **验证范围**。主要面向 macOS 和 Codex。其他 Agent 即使能安装，也需检查音画输入、命令权限和编辑器接入。原生 Windows 未适配。
 
 ## 开发与许可
+
+安装、建库和剪片都无需运行开发测试。下列命令用于修改脚本后验证行为，部分测试会模拟编辑器，不能代替实际剪辑和成片复查。
 
 源码位于 [skills/vlog-editor](skills/vlog-editor/SKILL.md)。克隆后在仓库根执行隔离测试，测试使用合成素材。
 
