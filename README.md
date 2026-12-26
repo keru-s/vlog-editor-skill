@@ -53,7 +53,7 @@ ffprobe -version
 
 原片只读。项目配置、素材库、人工决定、工程和生成物留在本地 projects/，请单独备份。技术扫描无法代替内容理解。剪辑时先探测 Editroom 的实际工具和参数。原生 Windows 未适配。
 
-[Agent 入门](AGENTS.md) · [工作流程](skills/vlog-editor/SKILL.md) · [环境与新项目](skills/vlog-editor/references/setup.md) · [建库与检索](skills/vlog-editor/references/media-library.md) · [工程操作](skills/vlog-editor/references/editroom.md)
+[Agent 入门](AGENTS.md) · [工作流程](skills/vlog-editor/SKILL.md) · [环境与新项目](skills/vlog-editor/references/setup.md) · [建库与检索](skills/vlog-editor/references/media-library.md) · [工程操作](skills/vlog-editor/references/editroom.md) · [版本变化](docs/changes.md)
 
 ## 开发
 
