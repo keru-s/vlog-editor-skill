@@ -6,13 +6,25 @@
 
 Agent 负责看、听、选片和设计剪法。脚本保存素材身份、时间区间和人工排除，核对工程和导出。已有库可以直接搜索。新片先交完整有声 Demo，确认后再精剪。
 
+## 让镜头带出包装
+
+> “浪扑上来的时候别切掉朋友的笑声。让下一镜的水面从浪花里露出来，旅途中的照片可以翻成手账。”
+
+先找现场的动势、声音和留白。[创作入口](skills/vlog-editor/references/creative.md)给出几种可以直接试的剪法。喜欢哪一种，就替换自己的画面、文字和节奏。
+
+[![主题花字、手账、动态拼图、相纸套娃、镂空片名、唱片、弹字、航线和票根的合成示例](docs/graphics.jpg)](docs/graphics.mp4)
+
+[看动态样片](docs/graphics.mp4) · [花字与透明层](skills/vlog-editor/references/graphics.md) · [按实物选转场](skills/vlog-editor/references/scene-bridges.md) · [旅行模板](skills/vlog-editor/references/travel-templates.md) · [Live 拼图](skills/vlog-editor/references/live-photo.md) · [路线与票根](skills/vlog-editor/references/hyperframes.md)
+
+图和视频用合成插画演示工具，多个效果连续展示。剪实拍时根据内容选用，按原片光色调整，保留原声和独立图层。套用前先看同一剪点的直切。
+
 ## 安装
 
 可以把下面这句话发给能操作你电脑的 Agent。
 
 > 请读 https://github.com/keru-s/vlog-editor-skill 的 AGENTS.md，在我的剪辑工作区安装 vlog-editor，检查环境，先别扫描素材。
 
-手动安装需要 [Node.js 与 npx](https://nodejs.org/en/download)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [FFmpeg、ffprobe](https://ffmpeg.org/download.html)。主要验证环境为 Apple Silicon Mac、macOS 14 及以上和 Codex。只有剪片需要 [Editroom](https://github.com/robbietilton/Editroom/releases/latest)。
+手动安装需要 [Node.js 与 npx](https://nodejs.org/en/download)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [FFmpeg、ffprobe](https://ffmpeg.org/download.html)。主要验证环境为 Apple Silicon Mac、macOS 14 及以上和 Codex。只有操作剪辑工程需要 [Editroom](https://github.com/robbietilton/Editroom/releases/latest)。
 
 在原片和源码之外选择一个剪辑工作区。已安装 Homebrew 时可用 `brew install node uv ffmpeg` 准备工具。
 
@@ -28,7 +40,7 @@ ffmpeg -version
 ffprobe -version
 ```
 
-默认 Python 依赖只有 PyYAML，用于读取和创建 PROJECT.md。无需下载模型、字体或浏览器。素材理解取决于当前 Agent 实际能获取的音画。未获准外传时留在本机，无法查看或听取的部分列为缺口。
+默认 Python 依赖只有 PyYAML，用于读取和创建 PROJECT.md。两款中文字体随包附带。渲染时按[工作区命令](skills/vlog-editor/references/setup.md#包装按需安装)选装 graphics 或 browser。仅网页动画与地点角标需要本机 Chrome 或 Chromium。无需下载模型。素材理解取决于当前 Agent 实际能获取的音画。未获准外传时留在本机，无法查看或听取的部分列为缺口。
 
 ## 第一次剪片
 
@@ -49,7 +61,9 @@ ffprobe -version
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv-vlog-editor"
-uv run --project skills/vlog-editor --frozen --python 3.12 python -B -m unittest discover -s tests
+uv run --project skills/vlog-editor --frozen --python 3.12 --all-extras python -B -m unittest discover -s tests
 ```
 
-修改后可从空工作区运行 `npx skills add "/absolute/path/to/vlog-editor-skill" --skill vlog-editor -a codex -y` 试装本地源码。发布采用标准 Skills CLI，安装无需构建。项目原创部分采用 [MIT](LICENSE)。
+只测核心可去掉 `--all-extras`。安装了 Chrome 或 Playwright Chromium 时，设置 `VLOG_TEST_LOCAL_MOTION=1` 加测离线动画源包和复用。
+
+修改后可从空工作区运行 `npx skills add "/absolute/path/to/vlog-editor-skill" --skill vlog-editor -a codex -y` 试装本地源码。发布采用标准 Skills CLI，安装无需构建。项目原创部分采用 [MIT](LICENSE)。 附带字体和参考资料见[许可说明](skills/vlog-editor/THIRD_PARTY_NOTICES.md)。
