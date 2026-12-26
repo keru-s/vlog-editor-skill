@@ -1,6 +1,6 @@
 [project]
 name = "vlog-editor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Travel footage library, curation and video editing workflow"
 requires-python = ">=3.11"
 dependencies = [
