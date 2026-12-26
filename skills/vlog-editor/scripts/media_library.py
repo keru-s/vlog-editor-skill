@@ -1,4 +1,4 @@
-"""Project-local shot and sound catalog. Only refresh probes media. Review is performed by the editor."""
+"""Index original media and find shots and sounds in one project."""
 from __future__ import annotations
 
 import argparse
@@ -6,17 +6,17 @@ import json
 import re
 import sqlite3
 from collections import defaultdict
-from contextlib import closing
 from pathlib import Path
 
 import library_ids
-from common import assert_local_output, project_lock, read_jsonl, read_project, utc_now
-from decision_exclusions import decision_files, is_photo, item_range, load_items, rejected_ranges
+from common import catalog_connection, create_project, read_jsonl, read_project, utc_now
+from decision_exclusions import decision_files, is_photo, item_range, load_items
 from inventory import refresh_library
 from library_coverage import allowed, pending, review_jobs, seconds, validate
 from library_ids import active, current
-from library_marks import MARKS, enrich, index_text
+from library_marks import MARKS, channel, index_text
 from library_search import interleave, normalize, related, synopsis
+from motion_photo import MOTION_SUFFIX
 
 HIGHLIGHTS = ("high", "normal", "weak")
 
@@ -75,10 +75,9 @@ def exclusions(db, project, extra, *, remember=False, feedback=None):
                 if not src and not any(k in item for k in ("start", "source_start", "suggested_start", "review_start")):
                     drops[rel] = []
                     continue
-                drop, = rejected_ranges([item])
-                seconds(drop["start"])
-                seconds(drop["end"])
-                drops[rel].append(drop)
+                start, end = item_range(item)
+                drops[rel].append({"source_fingerprint": item.get("source_fingerprint") or item.get("fingerprint"),
+                                   "start": start, "end": end})
     # A parent drop excludes the whole embedded track. A child drop only
     # removes its own interval. Never apply the JPG fingerprint to the MP4.
     for child, info in embedded(db).items():
@@ -122,14 +121,31 @@ def embedded(db):
     return {rel: json.loads(body) for rel, body in db.execute("SELECT * FROM embedded")}
 
 
-def refresh(db, project, skip_decode):
-    report = refresh_library(project, skip_decode=skip_decode)
+def refresh(db, project, root, skip_decode):
+    # Reuse only the current revision. Old IDs and notes stay available across replacements.
+    previous = {"videos": {}, "photos": {}}
+    motions = embedded(db)
+    for rel, fp, kind, duration, specs in db.execute("""
+            SELECT s.rel, s.fingerprint, s.kind, s.duration, a.primary_specs
+            FROM sources s JOIN asset_ids a USING(rel, fingerprint)
+            WHERE a.primary_specs IS NOT NULL AND s.kind IN ('video','photo')"""):
+        row = json.loads(specs)
+        row.update(relative_path=rel, fingerprint=fp, duration=duration,
+                   resolution={k: row[k] for k in ("width", "height") if k in row})
+        if kind == "photo":
+            motion = motions.get(rel + MOTION_SUFFIX)
+            if row.get("has_motion") == bool(motion):
+                row["motion"] = motion
+        elif duration and row.get("codec"):
+            row.setdefault("probe_status", "ok")
+        previous[kind + "s"][rel] = row
+    report, inventories = refresh_library(project, root, previous, skip_decode)
     if report["status"] != "complete":
         return report
     db.execute("DELETE FROM sources")
     db.execute("DELETE FROM embedded")
-    for kind, name in (("video", "inventory.jsonl"), ("photo", "library-photos.jsonl")):
-        for row in read_jsonl(local(project, project / "analysis" / name)):
+    for kind in ("video", "photo"):
+        for row in inventories[kind + "s"]:
             duration = row.get("duration") if row.get("probe_status") == "ok" and row.get("codec") else None
             db.execute("INSERT INTO sources VALUES (?,?,?,?,?)",
                        (row["relative_path"], row["fingerprint"], kind, duration, bool(row.get("audio_codec"))))
@@ -188,6 +204,41 @@ def save(db, root, drops, rows, *, replace_marks=False):
     return {"received": len(rows), "changed": changed}
 
 
+def enrich(db, root, drops, rows):
+    by_source = {}
+    for patch in rows:
+        keys = {"relative_path", "source_fingerprint", "channel"}
+        if not isinstance(patch, dict) or not all(isinstance(patch.get(k), str) for k in keys):
+            raise ValueError("Expected a source path, fingerprint and channel")
+        if patch["channel"] != "photo":
+            keys.update(("start", "end"))
+        fields = patch.keys() - keys
+        if not keys <= patch.keys() or not fields or fields.difference(MARKS):
+            raise ValueError("Specify the exact observation key and only editorial marks")
+        if ("highlight" in patch) != ("reason" in patch):
+            raise ValueError("Update highlight and reason together")
+        rel = patch["relative_path"]
+        a, b = seconds(patch.get("start", 0)), seconds(patch.get("end", 1))
+        key = (a, b, patch["channel"])
+        edits = by_source.setdefault(rel, {})
+        if key in edits:
+            raise ValueError(f"Duplicate mark for {rel} {key}")
+        edits[key] = patch
+
+    updates = []
+    for rel, edits in by_source.items():
+        src = db.execute("SELECT * FROM sources WHERE rel=?", (rel,)).fetchone()
+        if not src or any(p["source_fingerprint"] != src["fingerprint"] for p in edits.values()):
+            raise ValueError(f"Unknown or stale source: {rel}")
+        for a, b, row, _ in active(db, src, allowed(src, drops[rel])):
+            patch = edits.pop((a, b, channel(row)), None)
+            if patch:
+                updates.append({**row, **{k: patch[k] for k in MARKS if k in patch}})
+        if edits:
+            raise ValueError(f"No matching active observation for {rel} {next(iter(edits))}")
+    return save(db, root, drops, updates, replace_marks=True)
+
+
 def status(db, root, drops, limit, offset):
     stats = {kind: {"total": 0, "described": 0, "excluded": 0, "pending": 0, "blocked": 0} for kind in ("photo", "video")}
     motions = embedded(db)
@@ -211,12 +262,13 @@ def status(db, root, drops, limit, offset):
             continue
         rows = [row for _, _, row, _ in active(db, src, spans)]
         before = jobs
-        for gap in pending(src, spans, rows):
+        gaps = list(pending(src, spans, rows))
+        for gap in gaps:
             gap_count += 1
-            for channel in gap["needs"]:
-                if channel in missing:
-                    missing[channel] += gap["end"] - gap["start"]
-        for job in review_jobs(src, spans, rows):
+            for modality in gap["needs"]:
+                if modality in missing:
+                    missing[modality] += gap["end"] - gap["start"]
+        for job in review_jobs(src, spans, gaps):
             if offset <= jobs < offset + limit:
                 if motion:
                     job["motion"] = motion
@@ -304,50 +356,28 @@ def search(db, root, drops, query, event, limit, offset, highlight=None, brief=F
 
 
 def execute(project, command, *, asset=None, observations=None, decisions=(), query="", event=None,
-            highlight=None, limit=20, offset=0, brief=False, at=None):
-    if at is not None and command != "similar":
-        raise ValueError("Use --at with similar")
-    if command == "similar" and (query or event or not asset):
-        raise ValueError("Use similar with a seed --asset and no query or event filters")
+            highlight=None, limit=20, offset=0, brief=False):
     if brief and command != "search":
         raise ValueError("Use --brief with search")
     if highlight is not None and (command != "search" or highlight not in HIGHLIGHTS):
         raise ValueError("Use --highlight high, normal or weak with search")
     if not 1 <= limit <= 50 or offset < 0:
         raise ValueError("Use 1–50 rows and nonnegative offset")
-    config = read_project(project, require_media=command not in ("seed", "lookup"))
+    config = read_project(project, require_media=command != "lookup")
     project, root = Path(config["project_dir"]), Path(config["media_root"])
-    assert_local_output(project, root)
-    folder = project / "analysis/library"
-    if folder.resolve() != folder:
-        raise ValueError("Expected a project-local library directory")
-    path = folder / "catalog.sqlite3"
-    lock = folder / "catalog.lock"
-    for file in (lock, path, *(folder.glob("catalog.sqlite3-*"))):
-        if file.is_symlink() or (file.exists() and file.stat().st_nlink != 1):
-            raise ValueError("Linked library file")
-    if command not in ("refresh", "seed") and not path.is_file():
-        raise ValueError("Run refresh before using the library")
     if decisions and command != "refresh":
         raise ValueError("Register prior decisions with refresh")
-    with project_lock(lock), closing(sqlite3.connect(path)) as db, db:
-        db.row_factory = sqlite3.Row
-        if command in ("refresh", "seed"):
+    with catalog_connection(project, create=command == "refresh", write=True) as db:
+        if command == "refresh":
             db.executescript(SCHEMA)
         library_ids.initialize(db)
-        scanned = db.execute("SELECT 1 FROM scan").fetchone()
-        if command == "seed":
-            if scanned:
-                raise ValueError("Use bind after the first refresh")
-            return library_ids.bind(db, root, read_jsonl(local(project, observations)), seed=True)
         if command == "refresh":
             prior, _ = exclusions(db, project, decisions, remember=True)
-            report = refresh(db, project, set(prior))
+            report = refresh(db, project, root, set(prior))
             if report["status"] != "complete":
+                db.rollback()
                 return report
-        elif not scanned and command != "lookup":
-            raise ValueError("No successful refresh")
-        feedback = defaultdict(list) if command == "lookup" and scanned else None
+        feedback = defaultdict(list) if command == "lookup" else None
         drops, paths = exclusions(db, project, decisions, remember=command == "refresh", feedback=feedback)
         if command == "refresh":
             db.executemany("INSERT OR IGNORE INTO history VALUES (?)",
@@ -356,7 +386,7 @@ def execute(project, command, *, asset=None, observations=None, decisions=(), qu
         if command == "status":
             return status(db, root, drops, limit, offset)
         if command == "lookup":
-            info = library_ids.lookup(db, root, drops, embedded(db), asset, limit, offset, provisional=not scanned)
+            info = library_ids.lookup(db, root, drops, embedded(db), asset, limit, offset)
             info["feedback"] = list(source_feedback(info["sources"], feedback))
             return info
         if command in ("add", "bind", "enrich"):
@@ -364,9 +394,6 @@ def execute(project, command, *, asset=None, observations=None, decisions=(), qu
             if command == "bind":
                 return library_ids.bind(db, root, rows)
             return (save if command == "add" else enrich)(db, root, drops, rows)
-        if command == "similar":
-            from library_similar import similar
-            return similar(db, project, root, drops, embedded(db), asset, at, limit, offset)
         if command == "search":
             return search(db, root, drops, query, event, limit, offset, highlight, brief)
         raise ValueError("Invalid command")
@@ -374,26 +401,31 @@ def execute(project, command, *, asset=None, observations=None, decisions=(), qu
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("refresh", "status", "add", "search", "similar", "seed", "bind", "lookup", "enrich"))
-    parser.add_argument("--project", required=True, type=Path)
-    parser.add_argument("--asset", help="Asset number or exact media-root-relative path for lookup or similar")
-    parser.add_argument("--at", type=float, help="Source second near the desired seed video preview")
-    parser.add_argument("--observations", type=Path, help="Project-local JSONL for add, enrich, bind or seed")
-    parser.add_argument("--decisions", type=Path, nargs="+", default=[], help="Register prior files at refresh")
-    parser.add_argument("--query", action="append", default=[], help="All words required. Repeat for alternatives")
-    parser.add_argument("--brief", action="store_true", help="Short search result with asset and source times")
-    parser.add_argument("--event", help="Exact event ID")
-    parser.add_argument("--highlight", choices=HIGHLIGHTS, help="Exact highlight rating for search")
-    parser.add_argument("--limit", type=int, default=20)
-    parser.add_argument("--offset", type=int, default=0)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, help_text, *, pages=False):
+        sub = commands.add_parser(name, help=help_text)
+        sub.add_argument("--project", required=True, type=Path)
+        if pages:
+            sub.add_argument("--limit", type=int, default=20)
+            sub.add_argument("--offset", type=int, default=0)
+        return sub
+
+    command("init", "Create PROJECT.md without scanning").add_argument("--media-root", required=True, type=Path)
+    command("refresh", "Scan the entire media root").add_argument("--decisions", type=Path, nargs="+", default=[])
+    command("status", "List pending source windows", pages=True)
+    command("lookup", "Find one ID or relative path", pages=True).add_argument("--asset", required=True)
+    for name, description in (("add", "Save observations"), ("enrich", "Update marks"), ("bind", "Add aliases")):
+        command(name, description).add_argument("--observations", required=True, type=Path, help="Project-local JSONL")
+    find = command("search", "Find evidence by text, event or rating", pages=True)
+    find.add_argument("--query", action="append", default=[], help="All words required. Repeat for alternatives")
+    find.add_argument("--brief", action="store_true", help="Short results with source times")
+    find.add_argument("--event", help="Exact event ID")
+    find.add_argument("--highlight", choices=HIGHLIGHTS)
     args = parser.parse_args()
-    if args.command in ("add", "bind", "seed", "enrich") and not args.observations:
-        parser.error(f"{args.command} requires --observations")
-    if args.command == "lookup" and not args.asset:
-        parser.error("lookup requires --asset")
     try:
-        result = execute(**vars(args))
-    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as exc:
+        result = create_project(args.project, args.media_root) if args.command == "init" else execute(**vars(args))
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if result.get("status") == "scan_failed":

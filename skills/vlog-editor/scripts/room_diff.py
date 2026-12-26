@@ -7,9 +7,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-import yaml
-
-from check_export import PROJECTS, project_file, project_root
+from common import PROJECTS, project_file, project_root
 
 GROUPS = ("assets", "videoTracks", "audioTracks", "clips")
 ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -174,7 +172,7 @@ def main(argv=None, *, projects=PROJECTS):
             raise ValueError("Use two distinct files")
         report = compare(read(root, args.before), read(root, args.after),
                          allow=args.allow, add=args.add, remove=args.remove)
-    except (ValueError, KeyError, OSError, TypeError, InvalidOperation, RuntimeError, yaml.YAMLError):
+    except (ValueError, KeyError, OSError, TypeError, InvalidOperation, RuntimeError):
         report = {"passed": False, "errors": ["Invalid project, .room v1 data or scope"]}
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["passed"] else 1

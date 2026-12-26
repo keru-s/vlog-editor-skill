@@ -1,7 +1,5 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import math
@@ -24,41 +22,14 @@ def decision_files(project: Path, *, db=None) -> set[Path]:
         with closing(sqlite3.connect(catalog.as_uri() + "?mode=ro", uri=True)) as library:
             return decision_files(project, db=library)
     folder = project / "analysis/decisions"
+    if folder.resolve() != folder:
+        raise ValueError("Linked decision directory")
     known = {p.resolve() for p in folder.rglob("*") if p.is_file() and p.suffix in (".json", ".jsonl")}
     if db is not None:
         known.update((project / row[0]).resolve(strict=True) for row in db.execute("SELECT file FROM history"))
     if any(not path.is_relative_to(project) or not path.is_file() for path in known):
         raise ValueError("Decision input outside project")
     return known
-
-
-def restricted_paths(project: Path) -> set[str]:
-    # Even a partial drop rules out an unbounded overview, never the other source windows.
-    return {
-        row["relative_path"]
-        for path in decision_files(project)
-        for row in load_items(path)
-        if "drop" in (row.get("decision"), row.get("status"))
-    }
-
-
-def verify_whole_videos(media_root: Path, rows, restricted: set[str]) -> None:
-    from library_ids import current
-
-    for row in rows:
-        rel = row["relative_path"]
-        if rel in restricted:
-            raise ValueError(f"Prior drop in {rel}. Use review_windows.py on allowed ranges.")
-        src = {"kind": "video", "rel": rel, "fingerprint": row.get("fingerprint")}
-        if not current(media_root, src):
-            raise ValueError(f"Stale or missing source. Check the inventory for {rel}")
-
-
-def check_decision_inputs(project: Path, paths: Iterable[Path]) -> None:
-    known = decision_files(project)
-    missing = known.difference(p.resolve() for p in paths)
-    if missing:
-        raise ValueError("Missing prior decisions: " + ", ".join(p.name for p in sorted(missing)))
 
 
 def load_items(path: Path, *, include_keeps: bool = False) -> list[dict[str, Any]]:
@@ -84,7 +55,7 @@ def _read_items(path: Path, *, include_keeps: bool) -> list[dict[str, Any]]:
         return [value]
     if (include_keeps and value.get("version") == 2 and isinstance(value.get("exclusions"), list)
             and isinstance(value.get("items"), list)):
-        # import_review_results also puts every drop in exclusions, with its full reviewed range.
+        # Version 2 stores every drop in exclusions, with its full reviewed range.
         return value["exclusions"] + [item for item in value["items"]
                                       if item.get("status") == "keep" and item.get("decision") != "drop"]
     for key in ("exclusions", "items", "candidates", "selections", "selected"):
@@ -155,112 +126,3 @@ def decision_sources(items: Iterable[dict[str, Any]]) -> Iterable[dict[str, Any]
         member = {k: v for k, v in item.items() if k not in ("photo_paths", "type", "fingerprint")}
         for path, fp in zip(paths, fingerprints):
             yield {**member, "relative_path": path, "source_fingerprint": fp}
-
-
-def rejected_ranges(decisions: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    rejected: list[dict[str, Any]] = []
-    for item in decision_sources(decisions):
-        if item.get("status") != "drop" and item.get("decision") != "drop":
-            continue
-        photo = is_photo(item["relative_path"])
-        start, end = (None, None) if photo else item_range(item)
-        rejected.append({
-            "relative_path": item["relative_path"],
-            "collection": item.get("collection"),
-            "source_fingerprint": item.get("source_fingerprint") or item.get("fingerprint"),
-            "start": start,
-            "end": end,
-            "segment_id": item.get("segment_id", "primary"),
-            "note": str(item.get("note") or "").strip(),
-            "scope": "whole_photo" if photo else "reviewed_range",
-        })
-    return rejected
-
-
-def conflicts_with_drop(candidate: dict[str, Any], rejected: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
-    rel = candidate["relative_path"]
-    photo = is_photo(rel)
-    if not photo:
-        candidate_start, candidate_end = item_range(candidate)
-    candidate_fingerprint = candidate.get("source_fingerprint") or candidate.get("fingerprint")
-    for drop in rejected:
-        if rel != drop["relative_path"]:
-            if drop.get("scope") == "whole_photo" and rel == drop["relative_path"] + MOTION_SUFFIX:
-                return {**drop, "reason": "parent_photo_excluded"}
-            continue
-        drop_fingerprint = drop.get("source_fingerprint")
-        if candidate_fingerprint and drop_fingerprint and candidate_fingerprint != drop_fingerprint:
-            return {**drop, "reason": "source_identity_changed"}
-        if photo:
-            return {**drop, "reason": "photo_excluded"}
-        overlap = min(candidate_end, drop["end"]) - max(candidate_start, drop["start"])
-        if overlap > 0:
-            return {**drop, "reason": "overlaps_confirmed_drop", "overlap_seconds": overlap}
-    return None
-
-
-def source_items(items: Iterable[dict[str, Any]]) -> Iterable[dict[str, Any]]:
-    for item in items:
-        if item.get("type") != "photo_sequence" and "photo_paths" not in item:
-            yield item
-            continue
-        if item.get("type", "photo_sequence") != "photo_sequence":
-            raise ValueError("Only a photo sequence may contain photo_paths")
-        for rel in photo_members(item.get("photo_paths"), item.get("relative_path")):
-            yield {"relative_path": rel, "segment_id": item.get("segment_id", "primary")}
-
-
-def find_conflicts(candidates: Iterable[dict[str, Any]], rejected: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    drops = list(rejected)
-    conflicts = []
-    for candidate in source_items(candidates):
-        conflict = conflicts_with_drop(candidate, drops)
-        if conflict:
-            rel = candidate["relative_path"]
-            start, end = (None, None) if is_photo(rel) else item_range(candidate)
-            conflicts.append({
-                "relative_path": rel,
-                "segment_id": candidate.get("segment_id", "primary"),
-                "candidate_start": start,
-                "candidate_end": end,
-                "prior_drop": conflict,
-            })
-    return conflicts
-
-
-def ensure_no_rejected_candidates(candidates: Iterable[dict[str, Any]], decision_files: Iterable[Path]) -> None:
-    rejected = []
-    for path in decision_files:
-        rejected.extend(rejected_ranges(load_items(path)))
-    conflicts = find_conflicts(candidates, rejected)
-    if conflicts:
-        preview = "; ".join(
-            f"{item['relative_path']} ({item['prior_drop']['reason']})"
-            for item in conflicts[:5]
-        )
-        suffix = "" if len(conflicts) <= 5 else f"; plus {len(conflicts) - 5} more"
-        raise ValueError(f"Candidates conflict with confirmed drop decisions: {preview}{suffix}")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Check candidate ranges against confirmed human drop decisions")
-    parser.add_argument("--candidates", required=True, type=Path)
-    parser.add_argument("--decisions", required=True, nargs="+", type=Path)
-    args = parser.parse_args()
-    candidates = load_items(args.candidates)
-    rejected = []
-    for path in args.decisions:
-        rejected.extend(rejected_ranges(load_items(path)))
-    conflicts = find_conflicts(candidates, rejected)
-    print(json.dumps({
-        "passed": not conflicts,
-        "candidate_count": len(candidates),
-        "rejected_range_count": len(rejected),
-        "conflicts": conflicts,
-    }, ensure_ascii=False, indent=2))
-    if conflicts:
-        raise SystemExit(1)
-
-
-if __name__ == "__main__":
-    main()

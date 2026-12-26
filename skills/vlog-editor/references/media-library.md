@@ -1,86 +1,58 @@
-# 项目素材库
+# 素材库
 
-新建旅行项目时，主会话负责看完授权范围内的照片、分段理解视频并听取原声，按事件写进同一个项目库。用户只要建库就交付索引与缺口，不启动剪辑。指定小样、纯技术盘点、只查某个片段或局部改版时遵守范围。已有项目沿用有效记录，不因找一个镜头就扫描全盘。
-
-已有编号对照时，首次刷新前先[登记旧号](edit-library.md#已有项目接入)。剪辑中按[剪辑时维护素材](edit-library.md)只补本轮新发现。保留 `analysis/decisions/` 和已登记的外部决定文件。
-
-## 新建和续跑
-
-1. 从 PROJECT.md 确认素材范围和只读根目录。按[人工决定](selection.md)核对历次排除。新库先抽取有代表性的 20–50 项验证照片方向、视频、原声和时间映射，小库全取。可直接从全量清单选这批，已有试跑和证据直接用。抽样用于验证方法，通过后自主做完全库，不能只记入选片段。
-2. 在工作区根运行下列命令。首次建库、源目录有变化或发现过期命中时才用 refresh。项目外不写任何索引。默认合并 analysis/decisions/ 下的决定。其他目录的历史决定在 refresh 加 `--decisions "$D1" "$D2"` 一次登记，之后每次自动重读。更新决定保留原始依据。遇到撤销或冲突先按人工决定核实有效范围。
-3. 读取 status 的 next，按需缩短或拆分。每批完成就 add，再查 status 取下一批，直到没有可处理项。中断后从 status 继续。遇到受阻项，保留项目内问题记录并用 --offset 跳过它，继续独立项。批次变化后从头检查缺口。分析可并行拆分，按[委派规则](video-review.md#委派审片)审计后由主会话统一写库。不要要求用户逐条审核。
+从[工作区环境](setup.md)运行，P 指向本次旅行。只找素材时先 search 或 lookup。没有库、发现过期记录或用户要求更新时才 refresh。扫描会遍历整个 media_root，仅限获准目录。只授权少数文件时不要扫描父目录。
 
 ```sh
-L="$VLOG_SKILL"/scripts/media_library.py
-P="projects/<trip>"
-uv run --project "$VLOG_SKILL" --frozen python -B "$L" refresh --project "$P"
-uv run --project "$VLOG_SKILL" --frozen python -B "$L" status --project "$P" --limit 20
-# 由主会话据实际证据写出本批 JSONL 后执行
-uv run --project "$VLOG_SKILL" --frozen python -B "$L" add --project "$P" --observations "$P/analysis/library/batch.jsonl"
+P=projects/my-trip
+vlog media_library search --project "$P" --query "海边 笑声" --brief
+vlog media_library lookup --project "$P" --asset A000001
 ```
 
-refresh 登记物理文件、识别 JPG 内嵌视频，并探测新增、变动或失败的素材。旧照片清单首次刷新会补查尚未识别动态的 JPG，保留指纹未变的静照描述。检查 unsupported_extensions、skipped_links、skipped_special_files、scan_errors 和 probe_errors，遇到未知图片或视频格式先核实再补齐。禁止把无法遍历、未挂载、无法解码或无授权的内容计成已理解。analysis/inventory.jsonl 是视频清单，analysis/library-photos.jsonl 是照片清单，analysis/library/catalog.sqlite3 保存内容、事件关联和证据。保留三者，勿当作缓存清理。剪辑生成的[共享资产](shared-assets.md)登记在同库的 `generated_assets` 表，单独检索，不计入原片总数。
+只有获准全目录盘点或更新时才运行下面的刷新。续做缺口直接用 status。
 
-## 补查遗漏与粗略描述
+```sh
+vlog media_library refresh --project "$P"
+vlog media_library status --project "$P" --limit 10
+```
 
-1. 从获准原片清单出发，按显示方向和媒体类型对照已有描述、独立评级和候选。区分人工排除、旧脚本过滤、已看未选和缺证据。核实旧项目的照片组排除、隐私隔离及指定来源，保留各自适用范围。成片横屏、旧版未用或模型低评都不等于人工排除。批选和合并默认用全画幅，沿用旧命令时检查 `--orientation`、宽高断言和已有预览跳过逻辑。
-2. 已有可追溯的准确记录直接复用。只有场景批次、整组共用一句话、主体不明或只看过裁切图的记录，即使 status 已计入覆盖，也要回看。用 `select_batch.py` 定向补审已有预览的条目时加 `--include-existing`。按设备和格式抽查预览与转正后的完整原图。HEIC、HEIF、HIF 若只见天空、水面等局部或构图可疑，用独立解码器取主图核对四边及主体，不能只看宽高比。确认错误才替换受影响的派生预览并复核相关描述，解码失败保留缺口。
-3. 每张先看全景，再放大辨认小主体。用 visual 记录能区分这一张的主体、位置、动作或表情、前后景和构图，用 tags 留下会搜索的词。例如「白色小船在画面右上，左下透出水下礁石」可以按小船或礁石找到。相邻照片只写可见差异，近乎相同可如实记录。视频按源秒找变化、动作起落和反应，实听后才写声音。Live 静照、动态和同期机位通过事件关联，各自保留证据。
-4. 按内容重新评估旧筛选漏掉的素材和未采用的高分片段，保留值得用的竖幅原构图。验收时用具体主体、动作或声音反查，检查能否命中目标原片、源秒及相关事件。分画幅和类型报告复用、补审、新增候选和未核实项，举例说明旧描述漏掉了什么。只要求更新库和候选时到此结束。
+## 原件、排除与隐私
 
-## 动态照片
+- SQLite 位于 `analysis/library/catalog.sqlite3`。refresh 复用路径、大小和纳秒修改时间相符的技术记录，重试失败项。旧库首次刷新可能需重新检查 JPEG 内嵌动态。旧清单不再更新。保留数据库、历史决定和原工程。看 scan_errors、skipped_links、unsupported_extensions、probe_errors、motion_scan_errors 和 blocked，失败或素材离线时不要当作已看完。
+- 自动读取 `analysis/decisions/` 下的 JSON、JSONL 和已登记文件。项目内其他历史决定首次用 `refresh --decisions "$P/文件.json"` 登记，可列多个。旧照片组逐张排除，父照片 drop 同时排除内嵌动态。动态单独 drop 只作用于对应源秒。keep 不抵销 drop，身份不明或要求撤销时保留原记录，核实明确人工决定后再处理。
+- 读取、预览或送给模型前核对最新 lookup 的 eligible、source_fingerprint 和 allowed_ranges。照片不可拆，视频按左闭右开源秒。以用户授权和未排除范围的交集为限，连同上下文一起检查。元数据调用也可能上传整份文件。只准本地处理时只用已确认留在本机的能力。获准传片段时本地精确解码重编码，仅保留允许的时间、轨道和模态，去掉元数据，复核边界再传。禁止用关键帧流复制代替精确裁切。
+- JPG 可能含额外的 MP4 和原声，静照单独获准时先解码为干净的单帧。独立 MOV 和照片分别登记，核实后用相同事件关联。只对 JPG 内嵌视频使用 lookup 返回的子项路径和指纹。可在脚本中用 `with motion_photo.materialize_motion(project, media_root, motion) as path:` 临时本地读取，再按允许范围取段。临时路径只在上下文内有效。
 
-先分清独立配对和内嵌两种来源。照片与独立 MOV/MP4 分别入库，核实配对后用同一事件关联。只有静照时，先查伴随文件和原始导出。建库只登记、审看与记录证据，[入选再准备工程媒体](live-photo.md#将-live-动态交给-editroom)。
+## 看听与记录
 
-一张 JPG 只计一个物理源。静照沿用原路径与指纹，按照片填写。若照片清单行里有 motion，从中复制子项 relative_path 和 fingerprint 作为视频记录的 relative_path 和 source_fingerprint。例如 `day2/1.jpg#motion.mp4` 是库内标识，磁盘上只有 `day2/1.jpg`。子项的第 0 秒对应内嵌视频开头。用 display_width、display_height 判断可用尺寸。记录画面和原声时遵循视频规则，不把听到的内容挂在静照上。
+技术盘点只交清单状态和失败项。完整建库时分批按 status.next 的 needs 查看照片、视频与原声，包含竖拍和未入选的素材。gaps 给出缺失范围，上下文不算已看。用 Agent 原生音画能力核实，照片看转正后的完整主图，HEIC 注意缩略图或局部瓦片。缺声音只补听。转写不能代替听音。无需用户逐批挑片。
 
-先用 [review_windows.py](video-review.md#源片窗口预检) 检查子项请求。预检结果含 motion，按[动态照片取段](video-review.md#动态照片取段)读取源字节。子项保留父照片身份及字节范围。父照片被排除时两者均不可用，子项指定时间的排除仅影响该动态区间。父指纹变化时不复用旧描述，遇到历史排除冲突先核实。
-
-静照和动态可在任一侧写明已确认的 events。`search --event` 沿这对关系找双方的有效记录，linked_event 表示关联命中。关键词仍按各自记录检索，不能把静照内容当作视频动作。status 的 sources 只计物理文件，embedded_videos 单列内嵌轨道进度。检查 last_scan 的 motion_scan_errors 与 embedded_video_probe_errors，不能把解析失败当作确定没有动态。
-
-## 补审任务与实际缺口
-
-status 的 pending_windows 统计实际任务，next 每项的 start、end 是建议联看的时间，needs 是需要补查的模态。gaps 逐段列出真正缺失的画面、声音及对应原片秒数。exact_gap_count 统计合并前的待补项，包含未看的照片。missing_seconds 分别累计未看与未听的秒数，同一时段可以同时缺两项。
-
-在同一允许范围内，连续或相距不超过 2 秒的缺口合并，超过 30 秒时均衡分窗，孤立短缺口尽可能带足 2 秒上下文。遇人工排除必须断开。只缺声音用 audio_only。联看后按实际收到的时间和模态写回，不能整窗勾为完成。即使缺口只有 0.017 秒也保留，无法取得时说明原因。
-
-## 拿到证据后再写
-
-声音记录只描述原片。项目内的配乐、后配旁白、补录或生成的环境声与包装音效保留在剪辑清单。不得把 Demo 混音写回原片、补齐原声缺口或当作现场事件依据。
-
-- 照片逐张看，保留动作细节、构图和画面内有用的文字。只取 next 中静照的 relative_path 和 source_fingerprint 写成 JSONL，交给 photo_inputs.py 的 --selection，每批最多 50 张。续跑沿用 --batch-name，换清单换批名，无需重扫。缩略图不够看就查原图局部。配对照片与 Live 视频分别入库，配对确认后共用事件名。
-- 视频按[音画窗口](video-review.md)预检。next 指明缺 frames、audio 或两者，时间为原片秒数，左闭右开。按事件、动作转折、对白或换景拆段，最长 30 秒。30 秒内的默认采样至少每秒一帧。按实际取得的帧时间核对，首尾与相邻采样间距控制在约 2 秒内，快速变化时加密。长片概览只帮助规划。原声覆盖允许的时间段，漏听时只补声音。无音轨不派听音任务。音画都缺时优先同一次取得。逐段理解不代表逐帧审看。
-- 用自然语言写出谁在什么环境做什么、动作如何变化、谁有反应。写实听的对白、笑声、风浪声、音乐或安静区间。独立保存转写和重要台词的源秒范围。人名、地点、因果与同步关系须有证据。用 tags 补口语别称、景别、运镜和适合检索的细节。地点写到已确认的层级。质量问题和不确定点分开写。
-- 同件事的照片、动作、反应、远景、细节和现场声共用稳定的 events 值。完成一批就查前后批次是否同一事件，统一已有名称。用地点或主题串联相似事件时用 tags。保留一般镜头、技术瑕疵和当前主题用不到的内容。可记录素材本身的高光和理由。本片用途和五档评分留给[选片记录](model-output.schema.json)。
-- 核对原片指纹与每次实际取得的证据。老的评分、文件名、自动转写和低置信局部描述只能用作线索。可追溯到有效画面或实听范围的既有判断可直接录入，缺哪一项才补哪一项。原生音画与本地证据按实际来源填写，不能用转写、波形或单张静帧代替实听与动作。
-
-## 记录格式
-
-每行对应一张照片或一段视频。下例为格式示意，路径、指纹、事件、时间和内容须换成实际值。工具及版本未知时如实标明，采样参数和代理映射可写在 evidence.sampling 或关联的项目记录。
+每行 JSONL 写一张照片或同一来源的一段实证。下面是格式示例，替换为实际事实和源秒，路径相对原片根。事件使用稳定名称。区分观察、不确定性与剪辑设想。
 
 ```jsonl
-{"relative_path":"day2/1.heic","source_fingerprint":"123:456","visual":"孩子提着红桶站在浅滩边，回头看镜头","tags":["海边","红桶","回头"],"events":["d2-第一次踩水"],"quality":"竖幅，人物清楚","evidence":{"method":"本地照片","version":"未知","image_seen":true}}
-{"relative_path":"day2/2.mov","source_fingerprint":"789:123","start":4,"end":7,"visual":"近景，浪推到脚边，孩子提起红桶后退","shot_scale":"近景","sound":"水声之后传来画外笑声","tags":["海边","踩水","浪花"],"events":["d2-第一次踩水"],"uncertainty":"无法确定是谁在笑","evidence":{"method":"已授权的音画窗口","version":"未知","frame_times":[4,5,6],"audio_ranges":[[4,7]],"more_pages":false}}
+{"relative_path":"海边.jpg","source_fingerprint":"123:456","visual":"白船在画面右上","events":["离岸"],"evidence":{"method":"原图","version":"未知","image_seen":true}}
+{"relative_path":"船.mov","source_fingerprint":"789:123","start":4,"end":7,"visual":"白船驶离码头","sound":"汽笛后有笑声","tags":["海边"],"events":["离岸"],"evidence":{"method":"授权音画片段","version":"未知","frame_times":[4,5,6],"audio_ranges":[[4,7]],"more_pages":false}}
 ```
 
-视频只看画面就只写 visual 和 frame_times，只听声音就只写 sound 和 audio_ranges。只有转写时填 transcript 和转写方法，不填 sound。音频区间按实际听到的范围填写，尽量拆成连续小段。声音有缺口时与画面分行保存。已收完对应页才填 more_pages=false。缺少部分证据时先入库已确认的范围。同源、同指纹、同区间、同一通道组合只存一条。重放相同证据会保留后补标签。只改标签用 `enrich`。用 `add` 更正内容或证据时会替换整条，先用 `lookup` 取回要保留的字段。同批同一条记录的内容有冲突时拒绝整批。整批校验失败会回滚。入库核对后可复用同一个 batch.jsonl。
-
-混合记录中，sound 只在 evidence.audio_ranges 内参与时间匹配。transcript 默认对应整条记录的起止时间，已知更精确的台词时间可写 `"transcript_ranges":[[4,6]]` 到 evidence。转写不减少待听时长。一个词有多个不同发生时刻时，尽量按具体台词或声音分行。没有交集的证据不能合并命中，首尾相接也不算重叠。
-
-## 找镜头
+视频每段最多 30 秒，首尾与采样间隔不超过约 2 秒，快动作加密。frame_times 用实际帧时间，audio_ranges 写实听范围。只看到或只听到时只写相应字段。声音有缺口时和画面分行。收完对应页才写 more_pages=false。可写 transcript 和 evidence.transcript_ranges 标注台词。短片局部秒数换回原片时间。工具未提供证据时不编时间戳。
 
 ```sh
-uv run --project "$VLOG_SKILL" --frozen python -B "$L" search --project "$P" --query "海边 踩水 笑声"
-uv run --project "$VLOG_SKILL" --frozen python -B "$L" search --project "$P" --event "d2-第一次踩水"
-uv run --project "$VLOG_SKILL" --frozen python -B "$L" search --project "$P" --event "d2-第一次踩水" --query "后退"
+vlog media_library add --project "$P" --observations "$P/analysis/batch.jsonl"
+vlog media_library status --project "$P"
+vlog media_library search --project "$P" --event "离岸"
 ```
 
-把自然语言拆成关键词，空格或逗号分隔，全部命中。可合并同源时间重叠的多条记录。找多种可能时用[分组检索与短摘要](retrieval.md)，再沿事件找上下文。每次最多 50 组，按 next_offset 翻页。工具读本地文字，核对命中的源文件属性与排除范围，不解码原片。命中是候选，核对描述、证据与不确定性后再采用。没有命中先查 status 的缺口，不直接推断没有拍到。
+每批后重查缺口。中断从 status 续做。报告各类覆盖、待看待听秒数、排除、阻塞与可复查的例子。described 代表所记的采样和实听覆盖，不能证明逐帧看过。
 
-**找一组镜头时，按想知道的事换查法。** 上例用动作和声音定位 `2.mov`，展开事件还能找到提红桶的照片。只缺动作就带上“后退”缩小范围。照片里的回头与视频里的笑声属于同一事件，无法由此认定孩子在回应笑声。想找另一天相似的红桶或声音，可去掉事件条件另查。别为了方便组接，把不同经历写进同一个 `events`。
+## 检索与修订
 
-描述时保留有用的具体线索，例如谁从画面哪侧靠近、转头看向哪里、什么声音先响、情绪有哪些可见表现。按[已有字段](edit-library.md#查找与补写)补景别和主体。只看见笑就写笑，推测的动机和[剪法建议](curation-preferences.md#一条视频可取几段)留在库外。
+空格或逗号分词，同一组要求证据在时间上有交集。重复 --query 搜不同组，--event 查同一事件，--offset 接 next_offset。查无结果也要看缺口。lookup 可用编号或准确相对路径，核对状态、反馈与实际剪点。证据失效或命中排除时仅在允许范围补查。
 
-涉及准确剪点、快速运动、听不清的词、最终混音或新问题时只复核相关窗口，新增的源片事实写回库。收到新排除后，与排除相交的整条记录失效，在其余允许区间补写独立观察。源文件变动后旧指纹记录不再命中，源身份与人工决定冲突时先核实。
+- add 按路径、指纹、区间和通道更新。重放相同证据保留补标，改正文会整条替换，先读取原记录。冲突批次回滚。
+- enrich 用 --observations 传同一身份和 lookup 返回的 channel，仅补 people（present、absent、unknown）、subject、shot_scale、lens、sharpness 或成对的 highlight（high、normal、weak）与 reason。照片不填秒数。可用 search --highlight high。
+- bind 用 --observations 每行传 asset_no、relative_path 和 source_fingerprint，给已核实的原件加旧号。旧号不能转给替换文件。
 
-完成时按照片、视频分别报告总数、允许范围已描述数、部分或未完成数、全部排除数、阻塞项和剩余窗口。确认未知格式、缺图、漏听和失败原因。status 的 described 只证明所记的采样与声音范围覆盖，主会话还要抽查描述准确性、事件关联和代表性检索结果。
+## 反馈与取用
+
+用项目内独立 JSONL，每行列 relative_path、source_fingerprint。视频和动态另列 source_start、source_end。用 `vlog edit_guard check --project "$P" --input "$P/analysis/use.jsonl"` 核实所有实际取用范围，可加 layer 和 segment_id。输入不能放进决定目录。
+
+仅用户明确反馈时，用同样的原件字段，加 status（keep 或 drop）和原话 note，不带 layer、segment_id。用 `vlog edit_guard feedback --project "$P" --input "$P/analysis/feedback.jsonl"` 保存。不要编辑生成的带哈希决定文件。重新检查相关检索、缓存和时间线。

@@ -6,18 +6,28 @@ import hashlib
 import http.client
 import json
 import os
+import sqlite3
 import subprocess
 from pathlib import Path
 
-import yaml
-
-from check_export import PROJECTS, media_directory, project_file, project_root
-from edit_tools import has_symlink
-from editroom_mcp import Client, validate
 import room_diff
+from common import PROJECTS, has_symlink, media_directory, project_file, project_root
+from editroom_mcp import Client, validate
 from room_framing import portrait_checks
-from room_media import (SELECT, audio_tools, binding_check, by_id, check_bindings, check_selection,
-                        linked_video, list_ready, reconcile, require_linked, source_report, source_state)
+from room_media import (
+    SELECT,
+    audio_tools,
+    binding_check,
+    by_id,
+    check_bindings,
+    check_selection,
+    linked_video,
+    list_ready,
+    reconcile,
+    require_linked,
+    source_report,
+    source_state,
+)
 
 # Exclude automatic editing, downloads, account changes and arbitrary save-as.
 EDIT = frozenset("""
@@ -266,6 +276,12 @@ class Project:
                     raise ValueError("Check portrait framing before landscape export. "
                                      "Verify display sizes or fit the original in a smaller window. "
                                      + json.dumps(blocked, ensure_ascii=False))
+            # Existing unindexed rooms can still be inspected and exported.
+            analysis = self.root / "analysis"
+            if (analysis / "library").exists() or (analysis / "decisions").exists():
+                from edit_guard import check_saved_sources
+                report = source_report(saved, self.source, self.live_source)
+                check_saved_sources(self.root, self.media, report["base_leaves"])
             checked = set()
             for row in clips.values():
                 if "asset_id" in row:
@@ -367,8 +383,8 @@ def main(argv=None, *, projects=PROJECTS):
                     report = project.status()
                 else:
                     report = project.select(new=args.command == "new")
-    except (ValueError, TypeError, AttributeError, KeyError, OSError, ArithmeticError, RuntimeError,
-            http.client.HTTPException, subprocess.SubprocessError, yaml.YAMLError) as exc:
+    except (ValueError, TypeError, AttributeError, KeyError, OSError, ArithmeticError, RuntimeError, sqlite3.Error,
+            http.client.HTTPException, subprocess.SubprocessError) as exc:
         parser.error(f"{exc} Check the live project and previous result before retrying.")
     print(json.dumps(report, ensure_ascii=False, allow_nan=False))
 

@@ -9,48 +9,7 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
-import yaml
-
-from edit_tools import has_symlink
-
-from common import PROJECTS
-
-
-def project_file(root, relative):
-    """Resolve an existing local input under an already checked project root."""
-    name = Path(relative)
-    if name.is_absolute() or ".." in name.parts:
-        raise ValueError("Use a project-relative file path")
-    path = root / name
-    if has_symlink(path) or not path.is_file() or path.stat().st_nlink != 1:
-        raise ValueError("Expected a regular unlinked project file")
-    return path
-
-
-def media_directory(root):
-    config = project_file(root, "PROJECT.md")
-    header = re.match(r"\A---[ \t]*\n(.*?)^---[ \t]*(?:\n|$)",
-                      config.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
-    if not header:
-        raise ValueError("Missing project frontmatter")
-    data = yaml.safe_load(header[1])
-    if not isinstance(data, dict) or not isinstance(data.get("media_root"), str):
-        raise ValueError("Missing media_root")
-    media = Path(data["media_root"]).expanduser()
-    if not media.is_absolute():
-        raise ValueError("Expected absolute media_root")
-    return media.resolve()
-
-
-def project_root(project, projects):
-    root = Path(project).absolute()
-    if (".." in root.parts or root.parent != projects.resolve(strict=True)
-            or projects.is_symlink() or has_symlink(root)):
-        raise ValueError("Use a project under projects/")
-    media = media_directory(root)
-    if root.is_relative_to(media) or media.is_relative_to(root):
-        raise ValueError("Separate media_root from the project")
-    return root
+from common import PROJECTS, project_file, project_root
 
 
 def local_export(project, relative, projects):
@@ -151,7 +110,7 @@ def main(argv=None, *, projects=PROJECTS):
         report = {"path": args.file, "mode": "decode" if args.decode else "packets", "streams": streams,
                   "errors": errors, "passed": not errors,
                   "limits": "Technical checks only. Review actual motion, sound, sync and story separately."}
-    except (OSError, ValueError, ZeroDivisionError, KeyError, yaml.YAMLError) as exc:
+    except (OSError, ValueError, ZeroDivisionError, KeyError) as exc:
         report = {"passed": False, "errors": [{"error": str(exc)}]}
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["passed"] else 1

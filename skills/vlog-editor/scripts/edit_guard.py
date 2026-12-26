@@ -6,11 +6,10 @@ import hashlib
 import json
 import os
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from common import assert_local_output, project_lock, read_jsonl, read_project
+from common import catalog_connection, read_jsonl, read_project
 from decision_exclusions import load_items
 from library_coverage import allowed, contains, filled, seconds
 from media_library import current, embedded, encode, exclusions, local
@@ -96,31 +95,30 @@ def publish(db, project, folder, paths, rows):
     return result
 
 
+def check_saved_sources(project, media, rows):
+    """Recheck mapped originals, including linked audio, against the latest decisions."""
+    if not rows:
+        return
+    with catalog_connection(project) as db:
+        drops, _ = exclusions(db, project, ())
+        motions = embedded(db)
+        for row in rows:
+            validate(db, media, motions, drops, row, False)
+
+
 def run(project: Path, command: str, batch: Path):
     if command not in ("feedback", "check"):
         raise ValueError("Invalid command")
     config = read_project(project)
     project, root = Path(config["project_dir"]), Path(config["media_root"])
-    assert_local_output(project, root)
-    library = project / "analysis/library"
     folder = project / "analysis/decisions"
-    if library.resolve() != library or folder.resolve() != folder:
+    if folder.resolve() != folder:
         raise ValueError("Expected project-local library and decision directories")
-    catalog, lock = library / "catalog.sqlite3", library / "catalog.lock"
-    for file in (catalog, lock, *library.glob("catalog.sqlite3-*")):
-        if file.is_symlink() or (file.exists() and file.stat().st_nlink != 1):
-            raise ValueError("Linked library file")
-    if not catalog.is_file():
-        raise ValueError("Run refresh before checking sources")
     batch = local(project, batch)
     if batch.is_relative_to(folder):
         raise ValueError("Keep input batches outside analysis/decisions")
     feedback = command == "feedback"
-    uri = catalog.as_uri() + ("?mode=rw" if feedback else "?mode=ro")
-    with project_lock(lock), closing(sqlite3.connect(uri, uri=True)) as db, db:
-        db.row_factory = sqlite3.Row
-        if not db.execute("SELECT 1 FROM scan").fetchone():
-            raise ValueError("No successful refresh")
+    with catalog_connection(project, write=feedback) as db:
         drops, paths = exclusions(db, project, ())
         motions = embedded(db)
         rows = read_jsonl(batch)

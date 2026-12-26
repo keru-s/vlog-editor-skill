@@ -6,15 +6,10 @@ import hashlib
 import json
 import re
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 
-import yaml
-
-from check_export import media_directory
-from common import assert_local_output, project_lock, utc_now
+from common import catalog_connection, has_symlink, media_directory, utc_now
 from edit_guard import validate
-from edit_tools import has_symlink, project_archive_plan
 from media_library import embedded, encode, exclusions
 
 KINDS = ("footage", "composites", "transitions", "graphics", "audio", "fonts", "maps")
@@ -232,34 +227,29 @@ def cleanup(root, rows, inventory):
     protected = closure(rows, live)
     if protected & proposed:
         raise ValueError(f"Protected or indirectly referenced: {sorted(protected & proposed)}")
-    keep, candidates = [], []
+    candidates = []
     for key in sorted(protected | proposed):
         item = rows[key]
-        files = candidates if key in proposed else keep
         verify(root, item)
-        files.append(item["path"])
+        if key not in proposed:
+            continue
+        candidates.append(item["path"])
         if item["receipt_sha256"]:
-            files.append(item["path"] + ".render.json")
-    return project_archive_plan(root, {"keep": keep, "candidates": candidates}, shared=True)
+            candidates.append(item["path"] + ".render.json")
+    # Only verified, registered project files. Never accept arbitrary cleanup paths.
+    files = []
+    for relative in candidates:
+        path = location(root, relative)
+        stat = path.stat()
+        files.append({"path": relative, "logical_bytes": stat.st_size,
+                      "fingerprint": f"{stat.st_size}:{stat.st_mtime_ns}"})
+    return {"candidates": files, "deletes_files": False}
 
 
 def run(project, command, data=None):
     root = Path(project).absolute()
-    if has_symlink(root) or root.resolve() != root:
-        raise ValueError("Use the physical project directory")
     media = media_directory(root)
-    assert_local_output(root, media)
-    db_path = location(root, "analysis/library/catalog.sqlite3")
-    lock = location(root, "analysis/library/catalog.lock")
-    for file in db_path.parent.glob("catalog.sqlite3-*"):
-        location(root, file.relative_to(root))
-    if not db_path.is_file():
-        raise ValueError("Run the project library refresh first")
-    uri = db_path.as_uri() + ("?mode=rw" if command == "register" else "?mode=ro")
-    with project_lock(lock), closing(sqlite3.connect(uri, uri=True)) as db, db:
-        db.row_factory = sqlite3.Row
-        if not db.execute("SELECT 1 FROM scan").fetchone():
-            raise ValueError("No successful library refresh")
+    with catalog_connection(root, write=command == "register") as db:
         if command == "check-path":
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generated_assets'").fetchone():
                 raise ValueError("No registered assets in this project")
@@ -308,9 +298,7 @@ def main():
             data = json.loads(file.read_text(encoding="utf-8"))
         result = run(args.project, args.command, data)
         print(encode(result))
-        if args.command == "cleanup-plan" and not result["passed"]:
-            raise SystemExit(1)
-    except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError, sqlite3.Error, yaml.YAMLError) as exc:
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, RuntimeError, sqlite3.Error) as exc:
         parser.error(str(exc))
 
 

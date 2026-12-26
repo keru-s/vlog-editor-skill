@@ -5,13 +5,18 @@ import itertools
 import math
 
 from library_marks import MARKS, PICTURE, RATING, channel
-from review_windows import coverage, seconds
 
 WINDOW = 30
 CONTEXT_GAP = 2
 MIN_REVIEW_WINDOW = 2
 FIELDS = {"relative_path", "source_fingerprint", "start", "end", "visual", "sound",
           "transcript", "tags", "events", "place", "quality", "uncertainty", "evidence", *MARKS}
+
+
+def seconds(value):
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise ValueError("Expected finite nonnegative seconds")
+    return value
 
 
 def allowed(source, drops):
@@ -92,15 +97,24 @@ def validate(row, source, spans):
             if (not isinstance(interval, list) or len(interval) != 2
                     or not start <= seconds(interval[0]) < seconds(interval[1]) <= end):
                 raise ValueError("Transcript range outside reviewed window")
-    receipt = coverage({"start": start, "end": end, "modalities": ["frames", "audio"] if source["audio"] else ["frames"]}, ev)
     if ev.get("more_pages") is not False:
         raise ValueError("Finish pagination or report a smaller verified window")
-    frames = receipt["frame_times"]
-    if bool(frames) != bool(row.get("visual")) or bool(receipt["audio_ranges"]) != bool(row.get("sound")):
-        raise ValueError("Pair observations with actual frame times or heard audio ranges")
-    if frames and row.get("sound") and receipt["audio_gaps"]:
-        raise ValueError("Save partial audio separately from the visual observation")
+    frames = sorted(seconds(t) for t in ev.get("frame_times", []))
+    audio = sorted((seconds(a), seconds(b)) for a, b in ev.get("audio_ranges", []))
+    if bool(frames) != bool(row.get("visual")) or bool(audio) != bool(row.get("sound")):
+        raise ValueError("Pair observations with frame times or heard audio ranges")
+    cursor = start
+    for a, b in audio:
+        if not start <= a < b <= end:
+            raise ValueError("Audio outside reviewed window")
+        if frames and a > cursor:
+            raise ValueError("Save partial audio separately")
+        cursor = max(cursor, b)
+    if frames and audio and cursor < end:
+        raise ValueError("Save partial audio separately")
     if frames:
+        if frames[0] < start or frames[-1] >= end:
+            raise ValueError("Frame outside reviewed window")
         # A lone still cannot account for a long action. Split sparse evidence at gaps.
         times = [start, *frames, end]
         if max(b - a for a, b in itertools.pairwise(times)) > 2.01:
@@ -176,15 +190,15 @@ def _cluster_jobs(base, gaps, allowed_start, allowed_end):
                "gaps": pieces}
 
 
-def review_jobs(source, spans, records):
+def review_jobs(source, spans, gaps):
     """Schedule missing observations without turning extra review context into evidence."""
     if source["kind"] == "photo":
-        yield from pending(source, spans, records)
+        yield from gaps
         return
     if not spans:
         return
     base = {"relative_path": source["rel"], "source_fingerprint": source["fingerprint"]}
-    missing = iter(pending(source, spans, records))
+    missing = iter(gaps)
     gap = next(missing, None)
     for start, end in spans:
         cluster = []

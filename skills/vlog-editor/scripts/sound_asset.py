@@ -13,9 +13,7 @@ import wave
 from decimal import Decimal
 from pathlib import Path
 
-import yaml
-
-from common import PROJECTS
+from common import PROJECTS, project_root
 
 KINDS = ("music", "ambience", "sfx", "narration")
 
@@ -35,24 +33,7 @@ def check_file(path, *, optional=False):
 def asset_directory(project, asset, projects):
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", asset):
         raise ValueError("Use a lowercase ASCII asset name with letters, digits, hyphens or underscores")
-    root = projects.resolve(strict=True)
-    trip = Path(os.path.abspath(project))
-    if projects.is_symlink() or trip.parent != root or trip.resolve(strict=True) != trip:
-        raise ValueError("Use a direct, unlinked travel project under projects")
-    config = trip / "PROJECT.md"
-    check_file(config)
-    lines = config.read_text(encoding="utf-8").splitlines()
-    if not lines or lines[0] != "---" or "---" not in lines[1:]:
-        raise ValueError("PROJECT.md needs YAML frontmatter with an absolute media_root")
-    data = yaml.safe_load("\n".join(lines[1:lines.index("---", 1)]))
-    if not isinstance(data, dict) or not isinstance(data.get("media_root"), str):
-        raise ValueError("PROJECT.md needs an absolute media_root")
-    media = Path(data["media_root"]).expanduser()
-    if not media.is_absolute():
-        raise ValueError("PROJECT.md needs an absolute media_root")
-    media = media.resolve()
-    if trip.is_relative_to(media) or media.is_relative_to(trip):
-        raise ValueError("Keep the local travel project separate from media_root")
+    trip = project_root(project, projects)
     matches = []
     for base in ("assets", "edit"):
         directory = trip / base / "audio/generated" / asset
@@ -184,7 +165,7 @@ def main():
     args = parser.parse_args()
     try:
         result = run(args.command, args.project, args.asset)
-    except (OSError, EOFError, ValueError, wave.Error, yaml.YAMLError) as error:
+    except (OSError, EOFError, ValueError, wave.Error) as error:
         parser.exit(1, f"Sound asset: {error}\n")
     print(json.dumps(result, ensure_ascii=False))
 

@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from itertools import islice
 from pathlib import Path
 
-from common import VIDEO_EXTENSIONS
-from inventory import EXTRA_VIDEO_EXTENSIONS, PHOTO_EXTENSIONS
 from library_coverage import allowed, contains
 from library_marks import channel
 from motion_photo import MOTION_SUFFIX
@@ -27,8 +24,12 @@ def initialize(db):
 
 def register(db, kind, row):
     key = row["relative_path"], row["fingerprint"]
-    primary_specs = {k: row[k] for k in ("rotation", "fps", "codec", "audio_codec", "dynamic_range") if k in row}
+    primary_specs = {k: row[k] for k in (
+        "rotation", "fps", "codec", "audio_codec", "dynamic_range", "creation_time", "orientation",
+        "motion_scan_version", "motion_scan_error", "probe_status", "probe_error") if k in row}
     primary_specs["kind"] = kind
+    if kind == "photo":
+        primary_specs["has_motion"] = bool(row.get("motion"))
     resolution = row.get("resolution") or {}
     primary_specs.update({key: resolution[key] for key in ("width", "height") if key in resolution})
     body = json.dumps(primary_specs, allow_nan=False)
@@ -48,33 +49,7 @@ def number(db, src, motion):
                       key).fetchone()[0]
 
 
-def seed_specs(row):
-    ext = Path(row["relative_path"]).suffix.lower()
-    kind = row.get("kind")
-    if kind is None:
-        if ext in PHOTO_EXTENSIONS:
-            kind = "photo"
-        elif ext in EXTRA_VIDEO_EXTENSIONS | VIDEO_EXTENSIONS:
-            kind = "video"
-    if kind not in ("photo", "video"):
-        raise ValueError("Expected photo or video")
-    primary_specs = {"kind": kind}
-    for k in ("width", "height", "duration", "audio"):
-        value = row.get(k)
-        if value is None:
-            continue
-        if k == "audio":
-            if type(value) not in (int, bool) or value not in (0, 1):
-                raise ValueError("Expected a boolean audio flag")
-            primary_specs[k] = bool(value)
-        elif type(value) in (int, float) and value > 0 and math.isfinite(value):
-            primary_specs[k] = value
-        else:
-            raise ValueError(f"Invalid {k}")
-    return json.dumps(primary_specs, allow_nan=False)
-
-
-def bind(db, root, rows, *, seed=False):
+def bind(db, root, rows):
     if not rows:
         raise ValueError("Empty asset list")
     changed = 0
@@ -86,22 +61,15 @@ def bind(db, root, rows, *, seed=False):
                 or Path(rel).as_posix() != rel or ".." in Path(rel).parts or "\x00" in rel
                 or rel.endswith(MOTION_SUFFIX) or not isinstance(fp, str) or not fp.strip() or "/" in fp):
             raise ValueError("Expected a physical relative path and fingerprint")
-        if seed:
-            body = seed_specs(row)
-            other = db.execute("SELECT asset_no FROM asset_ids WHERE rel=?", (rel,)).fetchone()
-            if other and other[0] != str(no):
-                raise ValueError(f"Conflicting seed for {rel}")
-        else:
-            body = None
-            src = db.execute("SELECT * FROM sources WHERE rel=? AND fingerprint=?", (rel, fp)).fetchone()
-            if not src or src["kind"] == "motion" or not current(root, src):
-                raise ValueError(f"Missing or stale source: {rel}")
+        src = db.execute("SELECT * FROM sources WHERE rel=? AND fingerprint=?", (rel, fp)).fetchone()
+        if not src or src["kind"] == "motion" or not current(root, src):
+            raise ValueError(f"Missing or stale source: {rel}")
         old = db.execute("SELECT rel,fingerprint,primary_specs FROM asset_ids WHERE asset_no=?", (str(no),)).fetchone()
         if old:
-            if old[:2] != (rel, fp) or (seed and old["primary_specs"] != body):
+            if old[:2] != (rel, fp):
                 raise ValueError(f"Conflicting asset number: {no}")
             continue
-        db.execute("INSERT INTO asset_ids VALUES (?,?,?,?)", (str(no), rel, fp, body))
+        db.execute("INSERT INTO asset_ids VALUES (?,?,?,?)", (str(no), rel, fp, None))
         changed += 1
     return {"received": len(rows), "changed": changed}
 
@@ -147,7 +115,7 @@ def active(db, src, spans):
             yield a, b, json.loads(body), words
 
 
-def lookup(db, root, drops, motions, asset, limit, offset, *, provisional):
+def lookup(db, root, drops, motions, asset, limit, offset):
     rel, fp = resolve(db, asset, motions)
     names = db.execute("""SELECT asset_no,primary_specs FROM asset_ids WHERE rel=? AND fingerprint=?
                           ORDER BY primary_specs IS NULL,asset_no""", (rel, fp)).fetchall()
@@ -156,9 +124,9 @@ def lookup(db, root, drops, motions, asset, limit, offset, *, provisional):
     records = []
     physical = db.execute("SELECT * FROM sources WHERE rel=? AND fingerprint=?", (rel, fp)).fetchone()
     primary_specs = json.loads(primary["primary_specs"])
-    if provisional or not physical:
+    if not physical:
         sources.append({**primary_specs, "relative_path": rel, "source_fingerprint": fp, "eligible": False,
-                        "state": "provisional" if provisional else "stale", "allowed_ranges": []})
+                        "state": "stale", "allowed_ranges": []})
     else:
         tracks = [(physical, None)]
         child = motions.get(rel + MOTION_SUFFIX)
