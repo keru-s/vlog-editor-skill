@@ -15,7 +15,7 @@ from overlay_paths import checked_output
 from PIL import Image, ImageOps
 from render_reuse import render_once
 
-DURATIONS = {"nest": 180, "portal": 144, "journal": 192, "record": 180}
+DURATIONS = {"album": 300, "nest": 180, "portal": 144, "journal": 192, "record": 180}
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 
 

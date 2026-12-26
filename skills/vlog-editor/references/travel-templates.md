@@ -1,4 +1,4 @@
-# 四套旅行转场
+# 五套旅行转场
 
 把原片作为动画的一部分，输出为全画幅、无声的独立画面段。只有需要盖在原剪点上的透明装饰时，才用[图形叠层](graphics.md)。
 
@@ -6,6 +6,7 @@
 
 | 命令 | 怎么接镜头 | 选材 |
 | --- | --- | --- |
+| `album` 连续横移 | 从首张退到整排相纸，经过中间照片时减速，末张铺满接实景 | 2–6 张，先试 3 张。用首尾实拍定格对位。文字另铺，不传标题 |
 | `nest` 无限套娃 | 前一镜缩成带投影的相纸，嵌进下一张，逐层回忆，末尾小图滑出 | 适合快速串地点，推荐 4–6 张。每个变化留约半秒，检查四角是否遮脸 |
 | `portal` 镂空穿越 | 从第一镜拉出地点、日期或章节名，在字里换景，再穿过笔画进入末镜 | 短标题必填，选明暗对比好的图。末镜可直接用运动视频 |
 | `journal` 立体手账 | 首镜缩入相册，带纸面弯曲和阴影翻页，末张放大接实景 | 适合换日或换地点，推荐 4 或 6 张。竖版上下装订 |
@@ -14,9 +15,10 @@
 ## 用法
 
 1. 按[人工决定](media-library.md#反馈与取用)核对每张图、每段视频和时间范围。在本次旅行的工作目录 D 准备 2–6 份已选 SDR 素材，按播放顺序传入。保留每份素材到原片的路径、指纹和时间映射。模板会居中裁切，先核对主体和边缘。横版模板拒绝直接输入竖拍视频和它的定格帧。先按[原幅构图](live-photo.md#竖拍视频进横片)安排窗口，或换镜头。视频定格用 `片段.mp4@秒`，秒数相对于本地片段的开头。只有 portal 的末项可直接放一段连续视频，从其开头取用，时长不足时会报错。
-2. 从工作区根目录运行。以下为同一入口的四种调用示例，D 为已有的项目内目录。按[版本复用与清理](shared-assets.md)选择稳定的共享路径。先用 `--preview` 出轻量样片，确定合适后用新文件名去掉该参数，生成正式 4K60 ProRes 422 HQ MOV。竖版加 `--vertical`。按实际乐句用 `--frames` 指定 60 fps 下的帧数。标题根据地点、故事或音乐改写。
+2. 从工作区根目录运行。以下为同一入口的五种调用示例，D 为已有的项目内目录。按[版本复用与清理](shared-assets.md)选择稳定的共享路径。先用 `--preview` 出轻量样片，确定合适后用新文件名去掉该参数，生成正式 4K60 ProRes 422 HQ MOV。竖版加 `--vertical`。按实际乐句用 `--frames` 指定 60 fps 下的帧数。标题根据地点、故事或音乐改写。
 
 ```sh
+vlog travel_templates album "$D/album-check.mov" "$D/a.jpg" "$D/b.jpg" "$D/arrival.mp4@0" --frames 252 --preview --reuse
 vlog travel_templates nest "$D/nest-check.mov" "$D/a.jpg" "$D/b.jpg" "$D/c.mov@0.5" "$D/d.jpg" --frames 132 --preview --reuse
 vlog travel_templates portal "$D/portal-check.mov" "$D/a.jpg" "$D/b.jpg" "$D/arrival.mp4" --title 'OCTOBER' --preview --reuse
 vlog travel_templates journal "$D/journal-check.mov" "$D/a.jpg" "$D/b.jpg" "$D/c.jpg" "$D/d.jpg" --title '山海之间' --preview --reuse
