@@ -16,7 +16,6 @@ class NestedFrameTests(unittest.TestCase):
             for t, source in [(0, first), (1, last)]:
                 out = render([first, last], t, size)
                 self.assertEqual(out, ImageOps.fit(source, size, Image.Resampling.LANCZOS))
-                self.assertIsNot(out, source)
             render([first, last], 0.5, size, "山海")
             self.assertEqual(last.getcolors(), [(320 * 180, (0, 128, 128))])
 

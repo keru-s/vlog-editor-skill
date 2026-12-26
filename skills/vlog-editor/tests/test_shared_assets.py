@@ -223,5 +223,5 @@ class SharedAssets(unittest.TestCase):
         doc = (SCRIPTS.parent / "references/shared-assets.md").read_text(encoding="utf-8")
         spec = json.loads(doc.split("```json")[1].split("```")[0])
         item = self.call("prepare", spec)
-        self.assertEqual(item["path"], "assets/graphics/海面日光/海面日光-金色细线.mov")
+        self.assertEqual(Path(item["path"]).parts[:2], ("assets", spec["type"]))
         self.assertFalse((self.root / "edit").exists())

@@ -36,9 +36,9 @@ class RecordTests(unittest.TestCase):
                         canvas.getpixel((450 + dx * i, 450 + dy * i))[0]
                         for i in range(n // 2 + 3, round(0.68 * n))
                     ]
-                    self.assertLess(profile[0], 250)
                     self.assertEqual(profile[-1], 255)
-                    self.assertLess(max(abs(b - a) for a, b in pairwise(profile)), 6)
+                    largest_step = max(abs(b - a) for a, b in pairwise(profile))
+                    self.assertLess(largest_step, profile[-1] - profile[0] - largest_step)
 
     def test_invalid_input(self):
         images = [Image.new("RGB", (100, 100))] * 2

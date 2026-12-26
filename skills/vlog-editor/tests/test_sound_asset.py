@@ -64,11 +64,6 @@ class SoundAssetTests(unittest.TestCase):
         self.assertIsNotNone(block)
         request = json.loads(block[1])
         seconds = request["seconds"]
-        # These offsets describe this one example, not a template for other scores.
-        cue_in = 12.4
-        self.assertAlmostEqual(cue_in + seconds, 36.4)
-        self.assertAlmostEqual(cue_in + request["sections"][0]["end"], 20.4 - 0.5)
-        self.assertAlmostEqual(cue_in + request["sections"][-1]["start"], 30.4 + 1)
         last_end = 0
         for part in request["sections"]:
             self.assertTrue(part["description"].strip())

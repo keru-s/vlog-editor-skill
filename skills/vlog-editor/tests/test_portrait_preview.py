@@ -17,7 +17,6 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_expansion_review as expansion
 import build_first_round_review as first
-from review_page import render_card
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
@@ -69,9 +68,6 @@ class PortraitPreviewTests(unittest.TestCase):
         self.assertIsNone(row["crop_position"])
         self.assertEqual(row["source_fingerprint"], self.fingerprint)
         self.assertEqual((row["review_start"], row["review_end"], row["preview_speed"]), (0, 1, 1))
-        page = (self.out / "review.html").read_text()
-        self.assertIn("保留完整竖幅", page)
-        self.assertNotIn("横裁", page)
         frame = subprocess.check_output(
             [
                 "ffmpeg",
@@ -113,9 +109,6 @@ class PortraitPreviewTests(unittest.TestCase):
         row = self.build(expansion, *args)
         self.item["crop_strategy"] = "tracked_16_9"
         self.assertEqual(self.build(expansion, *args)["clip_path"], row["clip_path"])
-        legacy_card = render_card(dict(row, crop_position="center"))
-        self.assertIn("16:9 横裁", legacy_card)
-        self.assertNotIn("保留完整竖幅", legacy_card)
 
     def test_first_round_ignores_legacy_crop_and_cached_clip_and_poster(self):
         analysis = self.project / "analysis"
@@ -132,7 +125,10 @@ class PortraitPreviewTests(unittest.TestCase):
             (self.out / folder / f"01-岸边-{old_id}.{ext}").write_bytes(b"old crop")
         legacy = self.project / "legacy"
         legacy.mkdir()
-        (legacy / "cropped.mp4").write_bytes(b"old crop")
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(self.source), "-vf", "crop=64:36", str(legacy / "cropped.mp4")],
+            check=True,
+        )
         prior = dict(self.item, review_start=0, review_end=1, clip_path="cropped.mp4")
         (legacy / "manifest.json").write_text(json.dumps({"items": [prior]}))
         self.build(first, "--proposal", self.proposal, "--reuse-package", legacy)

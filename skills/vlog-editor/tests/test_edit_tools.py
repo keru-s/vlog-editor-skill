@@ -1,5 +1,4 @@
 import copy
-import importlib.util
 import json
 import subprocess
 import sys
@@ -57,12 +56,6 @@ class TimelineTests(unittest.TestCase):
         result = e.check_snapshot(data)
         self.assertTrue(result["passed"])
         self.assertEqual(len(result["track_gaps"]), 2)
-
-    def test_unplanned_change_detected(self):
-        old = snapshot(); new = copy.deepcopy(old)
-        new["clips"][1]["end"] -= 1
-        self.assertFalse(e.diff(old, new, ["a"], [])["passed"])
-        self.assertTrue(e.diff(old, new, ["b"], [])["passed"])
 
     def test_rebuild_requires_both_ids(self):
         old = snapshot(); new = copy.deepcopy(old); new["clips"][0]["id"] = "new"

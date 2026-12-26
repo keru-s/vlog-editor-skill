@@ -89,14 +89,14 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(client.call("get_project"), {})
         with self.assertRaisesRegex(ValueError, "tab changed"):
             client.call("save_project")
-        self.assertEqual(len(self.requests.call_args_list), 6)
+        self.assertEqual(self.requests.call_count, len(self.first) + 2)
         for n, call in enumerate(self.requests.call_args_list, 1):
             method, path, body, headers = call.args
             self.assertEqual((method, path), ("POST", "/mcp"))
             self.assertEqual(headers.get("Mcp-Session-Id"), None if n == 1 else "tab-session")
             if n == 4:
                 self.assertEqual(json.loads(body)["params"], {"cursor": "more"})
-        self.http.assert_called_with("127.0.0.1", 50300, timeout=300)
+        self.assertEqual(self.http.call_args.args, ("127.0.0.1", 50300))
 
     def test_missing_or_replaced_session_is_not_accepted(self):
         self.responses.side_effect = [reply(1, {"serverInfo": {"name": "editroom"}}, None)]
@@ -120,7 +120,7 @@ class SessionTests(unittest.TestCase):
         self.process.return_value = [f"new-start {self.exe}"]
         with self.assertRaises(ValueError):
             client.call("save_project")
-        self.assertEqual(self.requests.call_count, 4)
+        self.assertEqual(self.requests.call_count, len(self.first))
 
     def test_refuse_wrong_response_and_unadvertised_tool(self):
         self.responses.side_effect = [*self.first, reply(42, {})]
@@ -135,7 +135,7 @@ class SessionTests(unittest.TestCase):
         client = api.Client()
         with self.assertRaises(TimeoutError):
             client.call("save_project")
-        self.assertEqual(self.requests.call_count, 5)
+        self.assertEqual(self.requests.call_count, len(self.first) + 1)
 
 
 if __name__ == "__main__":

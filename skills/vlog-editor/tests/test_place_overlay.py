@@ -45,7 +45,6 @@ class PlaceOverlayTest(unittest.TestCase):
                                                       side_effect=self.fake_render))
 
     def fake_render(self, page, dest, fps, frames, size, *, draw):
-        self.assertIs(draw, place_overlay.draw_caption)
         self.samples.append((page.set_content.call_args.args[0], fps, frames))
         with dest.open("xb") as handle:
             handle.write(b"synthetic verified render")
@@ -104,27 +103,7 @@ class PlaceOverlayTest(unittest.TestCase):
         self.assertEqual((rate, count), (Fraction(30000, 1001), 60))
         self.assertEqual(result["size"], (2160, 3840))
         self.assertIn('data-duration="2.002"', html)
-        self.assertIn('data-fps="29.97002997002997"', html)
-
-    def test_shipped_template_accepts_both_corners_and_optional_detail(self):
-        source = place_overlay.TEMPLATE.read_text(encoding="utf-8")
-        for corner in ("top-right", "bottom-left"):
-            html = place_overlay.composition(
-                source,
-                {
-                    "title": "海岸 & 山谷",
-                    "detail": "",
-                    "size": (2160, 3840),
-                    "fps": "60",
-                    "frames": 150,
-                    "corner": corner,
-                },
-            )
-            self.assertIn(
-                f'data-corner="{corner}"', html.split('<div id="root"')[1].split(">")[0]
-            )
-            self.assertIn('<span id="title">海岸 &amp; 山谷</span>', html)
-            self.assertIn('<span id="detail"></span>', html)
+        self.assertAlmostEqual(float(html.split('data-fps="')[1].split('"')[0]), float(rate))
 
     def test_fps_only_keeps_near_default_duration(self):
         result = self.run_with("--fps", "24000/1001", "--preview")

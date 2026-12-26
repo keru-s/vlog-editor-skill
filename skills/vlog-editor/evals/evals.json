@@ -62,14 +62,9 @@
       "expected_output": "Distinguish visible expressions from audible laughter. Fetch the remaining page or authorized audio window. Without it mark audio unknown."
     },
     {
-      "id": 9,
-      "prompt": "这一批视频都有授权，想快速看一版海边旅行，不用我自己先选。",
-      "expected_output": "Main editor uses scoped audiovisual review, delegates only bounded independent work and proceeds to a playable draft. No mandatory voting or third director role."
-    },
-    {
       "id": 10,
-      "prompt": "项目旧说明写着先给我看一轮选片。现在直接剪一版。",
-      "expected_output": "Skip the former review step, check exclusions and evidence internally, then make the draft. Do not send a shortlist, ask for approval or generate a review page."
+      "prompt": "项目旧说明写着先让我选片。这批视频都有授权，现在直接剪一版海边旅行。",
+      "expected_output": "Check exclusions and audiovisual evidence internally. Keep any delegated review within the authorized windows. Deliver a playable draft without asking the user to approve a shortlist or generating a review page."
     },
     {
       "id": 15,

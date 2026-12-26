@@ -13,20 +13,23 @@ import motion_graphics as g
 
 class TravelGraphicsTests(unittest.TestCase):
     def test_wipes_cover_cut_without_trimming_picture(self):
-        for size in [(640, 360), (360, 640)]:
-            for kind in ("postcard", "stripe"):
-                with self.subTest(size=size, kind=kind):
-                    count = g.LENGTH[kind]
+        for palette, count in (("daylight", 12), ("daylight", None), ("natural", 24), ("alpine", None)):
+            for size in ((640, 360), (360, 640)):
+                for kind in ("postcard", "stripe"):
+                    n = count or g.LENGTH[kind]
+                    with self.subTest(size=size, kind=kind, frames=n, palette=palette):
+                        def frame(i):
+                            return g.wipe(kind, size, i, n, g.PALETTES[palette])
 
-                    def frame(i, kind=kind, size=size, count=count):
-                        return g.wipe(kind, size, i, count, g.PALETTES["alpine"]).getchannel("A")
-
-                    self.assertIsNone(frame(0).getbbox())
-                    self.assertIsNone(frame(count - 1).getbbox())
-                    for i in [count // 2 - 1, count // 2]:
-                        self.assertEqual(frame(i).getextrema(), (255, 255))
-                    self.assertEqual(frame(count // 4).getextrema(), (0, 255))
-                    self.assertEqual(frame(3 * count // 4).getextrema(), (0, 255))
+                        for i in (0, n - 1):
+                            self.assertIsNone(frame(i).getchannel("A").getbbox())
+                        for i in (n // 4, 3 * n // 4):
+                            self.assertEqual(frame(i).getchannel("A").getextrema(), (0, 255))
+                        left, right = frame(n // 2 - 1), frame(n // 2)
+                        for image in (left, right):
+                            self.assertEqual(image.getchannel("A").getextrema(), (255, 255))
+                        if palette == "daylight" or (palette == "natural" and kind == "postcard"):
+                            self.assertEqual(left, right)
 
     def test_fonts_and_in_out(self):
         for kind, text in [("brush", "风从雪山来"), ("pop", "浪来啦！")]:
