@@ -1,0 +1,20 @@
+# Kept deliberately simple so the scripts can read it without a YAML dependency.
+media_extensions: [.mp4, .mov, .m4v, .mts, .m2ts, .avi, .mkv]
+pilot_limit: 30
+
+prescreen:
+  very_short_seconds: 1.5
+  sample_count: 3
+  black_luma: 14
+  dark_luma: 28
+  bright_luma: 232
+  flat_contrast_stddev: 8
+  blur_laplacian_variance: 16
+
+visual_inputs:
+  scene_threshold: 0.18
+  scene_scan_keyframes_only: true
+  max_frames_per_video: 12
+  scene_scan_max_seconds: 300
+  thumbnail_width: 480
+  contact_sheet_columns: 3

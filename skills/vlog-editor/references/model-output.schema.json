@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Travel footage visual analysis",
+  "type": "object",
+  "required": ["relative_path", "content", "quality", "rating", "segments"],
+  "additionalProperties": false,
+  "properties": {
+    "relative_path": {"type": "string", "minLength": 1},
+    "source_fingerprint": {"type": "string", "minLength": 1},
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scene_location", "people", "activity", "food", "landscape", "architecture", "transportation", "setting", "time_of_day", "shot_type", "camera_movement"],
+      "properties": {
+        "scene_location": {"type": "array", "items": {"type": "string"}},
+        "people": {"type": "array", "items": {"type": "string"}},
+        "activity": {"type": "array", "items": {"type": "string"}},
+        "food": {"type": "array", "items": {"type": "string"}},
+        "landscape": {"type": "array", "items": {"type": "string"}},
+        "architecture": {"type": "array", "items": {"type": "string"}},
+        "transportation": {"type": "array", "items": {"type": "string"}},
+        "setting": {"enum": ["indoor", "outdoor", "mixed", "unknown"]},
+        "time_of_day": {"enum": ["day", "night", "dawn_dusk", "mixed", "unknown"]},
+        "shot_type": {"type": "array", "items": {"type": "string"}},
+        "camera_movement": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["composition", "subject_quality", "facial_expression", "visual_interest", "uniqueness", "storytelling_value"],
+      "properties": {
+        "composition": {"type": "integer", "minimum": 1, "maximum": 5},
+        "subject_quality": {"type": "integer", "minimum": 1, "maximum": 5},
+        "facial_expression": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+        "visual_interest": {"type": "integer", "minimum": 1, "maximum": 5},
+        "uniqueness": {"type": "integer", "minimum": 1, "maximum": 5},
+        "storytelling_value": {"type": "integer", "minimum": 1, "maximum": 5}
+      }
+    },
+    "rating": {"enum": ["reject", "weak", "usable", "good", "highlight"]},
+    "summary": {"type": "string"},
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["start", "end", "rating", "reason"],
+        "properties": {
+          "segment_id": {"type": "string", "minLength": 1},
+          "start": {"type": "number", "minimum": 0},
+          "end": {"type": "number", "exclusiveMinimum": 0},
+          "rating": {"enum": ["reject", "weak", "usable", "good", "highlight"]},
+          "reason": {"type": "string"},
+          "playback_speed": {"type": "number", "minimum": 1, "maximum": 5},
+          "estimated_output_duration": {"type": "number", "exclusiveMinimum": 0},
+          "audio_strategy": {"enum": ["preserve", "mute", "review_speech", "review_ambience", "no_audio"]},
+          "crop_strategy": {
+            "description": "竖拍视频进横片用 none 保留原幅，alternate_layout 组合构图，待核实用 review。不得直接固定或跟踪裁满横屏。",
+            "enum": ["none", "alternate_layout", "review"]
+          },
+          "editorial_role": {"type": "string"},
+          "alternate_group": {"type": ["string", "null"], "description": "Groups related preferred and alternate choices. Membership must not lower the segment's independent quality rating."},
+          "needs_motion_evidence": {"type": "boolean", "description": "Internal follow-up for the editor to verify motion or choose an alternate."}
+        }
+      }
+    },
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "review_notes": {"type": "array", "items": {"type": "string"}}
+  }
+}

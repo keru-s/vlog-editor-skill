@@ -1,0 +1,58 @@
+"""Reuse a verified, immutable render at the same project-local destination."""
+
+import hashlib
+import json
+import subprocess
+from importlib.metadata import version
+from pathlib import Path
+
+from PIL import features
+
+
+def digest(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def fingerprint(settings, dependencies):
+    encoded = json.dumps(
+        {
+            "settings": settings,
+            "dependencies": [(path.suffix, digest(path)) for path in dependencies],
+            "libraries": [version(name) for name in ("Pillow", "numpy", "scipy")],
+            "freetype": features.version("freetype2"),
+            "ffmpeg": subprocess.check_output(["ffmpeg", "-version"], text=True).splitlines()[0],
+        },
+        sort_keys=True,
+        allow_nan=False,
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def render_once(dest, settings, dependencies, produce):
+    """Input paths have already passed the caller's project and source checks."""
+    receipt = dest.with_suffix(".mov.render.json")
+    if dest.is_symlink() or receipt.is_symlink():
+        raise ValueError("Refusing linked render or receipt")
+    files = [Path(__file__), *dependencies]
+    key = fingerprint(settings, files)
+    if dest.exists() or receipt.exists():
+        if not dest.is_file() or not receipt.is_file():
+            raise ValueError(
+                "Incomplete render pair. Check dependencies and choose a fresh output path."
+            )
+        saved = json.loads(receipt.read_text(encoding="utf-8"))
+        if saved.get("key") != key or saved.get("sha256") != digest(dest):
+            raise ValueError(
+                "Inputs, settings or output changed. Preserve this render and use a new path."
+            )
+        return True
+    produce()
+    if dest.is_symlink() or not dest.is_file() or dest.stat().st_size == 0:
+        raise ValueError("No verified local render")
+    if fingerprint(settings, files) != key:
+        raise ValueError("Inputs changed during rendering. Recheck output before use.")
+    data = {"key": key, "sha256": digest(dest)}
+    with receipt.open("x", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    return False

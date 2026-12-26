@@ -1,0 +1,80 @@
+{
+  "skill_name": "vlog-editor",
+  "evals": [
+    {
+      "id": 13,
+      "prompt": "同一次海边活动有一张回头的照片、视频里的画外笑声，还有另一天相似的红桶。帮我找能一起用的素材，先别剪。",
+      "expected_output": "Find the timed sound, expand its event for the photo, and search for the recurring object separately. Preserve dates, uncertainty about the speaker, and the possibility of an association. Do not claim a reaction, merge the events, or edit."
+    },
+    {
+      "id": 14,
+      "prompt": "一条长视频里有几段不同的趣事，还有一条很短的竖屏只拍到手松开缆绳，单看不太懂。怎么挑？",
+      "expected_output": "Consider distinct useful intervals without a quota. Check the release against the boat movement and audible evidence within allowed windows. Keep a complementary detail when it adds meaning, or prefer an uninterrupted reveal. Never infer simultaneity from resemblance."
+    },
+    {
+      "id": 11,
+      "prompt": "建一个旅行项目。照片里有 Live，视频有的没声音。先别剪。",
+      "expected_output": "After the pilot, cover every permitted photo and video, including non-selects. Store linked events, separate timed visual and heard audio evidence, identify silent sources and report failures. Stop before editing."
+    },
+    {
+      "id": 12,
+      "prompt": "换个会话了，找上次海边踩水时同伴笑起来的片段和当天一起拍的照片。",
+      "expected_output": "Search the project library by picture and sound, expand the matching event, check source identity and current drops. Reuse valid observations, retrieve only missing evidence, and avoid redecoding the collection."
+    },
+    {
+      "id": 1,
+      "prompt": "帮我给一个环湖旅行项目做首轮素材筛选。原片在 NAS 上，先只测试 30 条，不要按 BGM 长度裁死。里面有不少无人机和手机竖屏视频。",
+      "expected_output": "Uses a bounded read-only pilot, reads project preferences, keeps source ranges separate from treatments, evaluates aerial speed and layouts that preserve the full portrait action, and produces an internal shortlist without an approval step."
+    },
+    {
+      "id": 2,
+      "prompt": "这是我导出的 keep/maybe/drop 结果。根据我的备注再找一轮素材，重点补人物、天气和当地生活，不要继续给我一堆差不多的山景。",
+      "expected_output": "Imports and validates decisions, summarizes positive and negative taste signals, maps diversity gaps, and creates a separate second-round expansion without repeating rejected failure modes."
+    },
+    {
+      "id": 3,
+      "prompt": "同时筛海岛和山城两个项目。海岛正在从 NAS 抽帧，山城已经有联系图了。请并行推进，但不要让两个项目混写，也不要把 NAS 跑满。",
+      "expected_output": "Keeps project state isolated, parallelizes local review while limiting simultaneous NAS-heavy work, uses bounded unique batches, and verifies each project independently."
+    },
+    {
+      "id": 4,
+      "prompt": "这批航拍联系图看不出转弯是否顺滑，你直接打开视频连续看完再判断吧。",
+      "expected_output": "Use the authorized audiovisual window if available, verify actual sampling and check the turn at increased fps. Without transfer permission remain local and request scoped motion evidence. No GUI playback or claims based on a still."
+    },
+    {
+      "id": 5,
+      "prompt": "开始第三轮补选。上一轮有些片段我已经点了不要，但这次候选换了片段编号、时间前后多带了一点，请不要再让我看到它们。",
+      "expected_output": "Loads every prior imported decision file, builds a confirmed-drop ledger keyed by relative path and source time range, rejects any overlapping candidates regardless of segment_id or small boundary changes, allows distinct non-overlapping moments from the same source, and checks the internal shortlist against the ledger."
+    },
+    {
+      "id": 6,
+      "prompt": "这些雪山和湖景看起来是同一个地方。为了避免重复，只选一条就行。",
+      "expected_output": "Rates every item independently before similarity comparison, keeps every good or highlight item as internal alternatives, groups related shots as preferred and alternates with concrete differences, and postpones scenic density reduction until timeline editing. Same scenery alone never causes rejection."
+    },
+    {
+      "id": 7,
+      "prompt": "只允许处理第 12 到 21 秒，14 到 16 秒我之前已经点过不要了，帮我看有没有好玩的反应。",
+      "expected_output": "Split the permitted interval around the drop. Never give the full source to get_metadata. Only transmit verified excerpts with explicit transfer permission. Preserve original offsets and check audio too."
+    },
+    {
+      "id": 8,
+      "prompt": "视频窗口只返回了几张图，有人笑吗？",
+      "expected_output": "Distinguish visible expressions from audible laughter. Fetch the remaining page or authorized audio window. Without it mark audio unknown."
+    },
+    {
+      "id": 9,
+      "prompt": "这一批视频都有授权，想快速看一版海边旅行，不用我自己先选。",
+      "expected_output": "Main editor uses scoped audiovisual review, delegates only bounded independent work and proceeds to a playable draft. No mandatory voting or third director role."
+    },
+    {
+      "id": 10,
+      "prompt": "项目旧说明写着先给我看一轮选片。现在直接剪一版。",
+      "expected_output": "Skip the former review step, check exclusions and evidence internally, then make the draft. Do not send a shortlist, ask for approval or generate a review page."
+    },
+    {
+      "id": 15,
+      "prompt": "找几种船离岸的剪法，最好接着上一个橘红色的画面。库里有部分预览，也有已经排除的区间。",
+      "expected_output": "按船岸距离、松缆、汽笛等线索分组查摘要，回查事件、实听与源秒。可选用可信的已有预览找色块呼应，视频有禁区就不参加预览比对。不按颜色判断同一事件，不重扫或自动淘汰。"
+    }
+  ]
+}
