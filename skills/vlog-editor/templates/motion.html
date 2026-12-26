@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<title>旅行图层</title>
+<style>
+@font-face { font-family: Travel; src: url("face.ttf") format("truetype"); }
+html, body { margin: 0; background: transparent; overflow: hidden; }
+canvas { display: block; }
+</style>
+<div id="root" data-composition-id="travel" data-start="0" data-alpha="true"
+     data-width="{{width}}" data-height="{{height}}" data-duration="{{duration}}" data-fps="{{fps}}"
+     style="width:{{width}}px;height:{{height}}px">
+  <canvas width="{{width}}" height="{{height}}"></canvas>
+</div>
+<script type="application/json" id="layout">{{plan}}</script>
+<script>
+(() => {
+  "use strict";
+  const root = document.getElementById("root"), c = root.querySelector("canvas").getContext("2d");
+  const p = JSON.parse(document.getElementById("layout").textContent);
+  const {paper, ink, accent, line, scale: s} = p;
+  const ratio = c.canvas.width / p.width, last = {{frames}} - 1, fps = +root.dataset.fps;
+  const clamp = x => Math.max(0, Math.min(1, x));
+  const part = (t, a, b) => clamp((t - a) / (b - a));
+  const smooth = x => x*x*(3-2*x);
+  const arrive = x => 1 - (1 - x)**3;
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+  function local([x, y], action, angle = 0, zoom = 1) {
+    c.save(); c.translate(x, y); c.rotate(angle); c.scale(zoom, zoom);
+    action(); c.restore();
+  }
+  function disk(x, y, r, color) {
+    c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  }
+  function stroke(points, color, width) {
+    c.beginPath(); c.moveTo(...points[0]);
+    for (let i = 1; i < points.length; i++) c.lineTo(...points[i]);
+    c.strokeStyle = color; c.lineWidth = width; c.stroke();
+  }
+  function letters(type, x, y, color, shadow = false) {
+    c.save();
+    c.font = type.px + "px Travel"; c.fillStyle = color; c.textAlign = "center";
+    if (shadow) {
+      c.shadowColor = ink; c.shadowBlur = ratio * type.px * .13;
+      c.shadowOffsetY = ratio * type.px * .045;
+    }
+    type.lines.forEach((str, i) => {
+      const m = c.measureText(str);
+      const cy = y + (i - (type.lines.length - 1) / 2) * type.px * 1.18;
+      c.fillText(str, x, cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, type.w);
+    });
+    c.restore();
+  }
+  function ring([x,y], age) {
+    const u = clamp(age);
+    c.save(); c.globalAlpha *= 1-u; c.lineWidth = 3*s; c.strokeStyle = paper;
+    c.beginPath(); c.arc(x,y,(18+43*u)*s,0,Math.PI*2); c.stroke(); c.restore();
+    disk(x, y+2*s, 20*s, ink+"88"); disk(x, y, 18*s, paper); disk(x, y, 11*s, accent);
+  }
+  function title(enter) {
+    local(p.center, () => {
+      const top = (p.text.h - p.h) / 2;
+      local([p.text.w * .42, top - p.text.h * .10], () => {
+        const r = 51*s*enter;
+        disk(0, 0, r, accent);
+        for (let i=0; i<4; i++) {
+          const y = r*(.22+i*.17), dx = Math.sqrt(r*r - y*y);
+          stroke([[-dx,y],[dx,y]], ink+"99", s*(1+i*.5));
+        }
+      });
+      c.save(); c.beginPath(); c.rect(-p.w*.56, -p.h, p.w*1.12*enter, p.h*2); c.clip();
+      letters(p.text, 0, top, paper, true); c.restore();
+      if (p.detail) letters(p.detail, 0, (p.h-p.detail.h)/2, paper, true);
+      else {
+        c.strokeStyle = line; c.lineWidth = 5*s; c.beginPath();
+        c.moveTo(-p.w*.41,p.h*.49); c.quadraticCurveTo(0,p.h*.41,p.w*.37*enter,p.h*.48); c.stroke();
+      }
+    }, -.02*(1-enter), .96+.04*enter);
+  }
+  function ticket(enter) {
+    const w = p.w, h = p.h, seam = w/2 - 122*s;
+    local([p.center[0],p.center[1]+(1-enter)*h*.45], () => {
+      const card = new Path2D(), r = 15*s;
+      card.moveTo(-w/2+r,-h/2);
+      card.arc(seam,-h/2,13*s,Math.PI,0,true);
+      card.arcTo(w/2,-h/2,w/2,h/2,r); card.arcTo(w/2,h/2,-w/2,h/2,r);
+      card.arc(seam,h/2,13*s,0,-Math.PI,true);
+      card.arcTo(-w/2,h/2,-w/2,-h/2,r); card.arcTo(-w/2,-h/2,w/2,-h/2,r);
+      card.closePath();
+      c.save(); c.shadowColor = ink+"88"; c.shadowBlur = 12*s*ratio;
+      c.shadowOffsetY = ratio*7*s; c.fillStyle = paper; c.fill(card); c.restore();
+      c.save(); c.clip(card);
+      c.fillStyle = accent; c.fillRect(seam,-h/2,122*s,h);
+      for(let x=-w/2; x<seam; x+=36*s) {
+        stroke([[x,-h/2],[x+12*s,-h/2+12*s]],accent,8*s);
+      }
+      c.setLineDash([6*s,8*s]); stroke([[seam,-h/2],[seam,h/2]],ink,2*s); c.restore();
+      const x = -61*s;
+      letters(p.text, x, p.detail ? -(p.detail.h+14*s)/2 : 0, ink);
+      if (p.detail) letters(p.detail, x, (p.text.h+14*s)/2, ink);
+      local([seam+61*s,0], () => {
+        disk(0,0,43,paper); disk(0,0,39,accent); disk(0,0,35,paper);
+        stroke([[-25,14],[-8,-13],[0,1],[10,-8],[24,14],[-25,14]],ink,4);
+        disk(11,-18,5,accent);
+      }, -.16 - .36*(1-enter),s);
+    }, -.16*(1-enter));
+  }
+  function callout(t, enter) {
+    const samples = p.target;
+    let at = samples[0].slice(1);
+    for (let i=1; i<samples.length; i++) {
+      const a = samples[i-1], b = samples[i];
+      at = mix(a.slice(1), b.slice(1), part(t,a[0],b[0]));
+      if (t <= b[0]) break;
+    }
+    const arm = [at, mix(at,p.center,enter)];
+    stroke(arm, ink+"AA", 9*s); stroke(arm, paper, 4*s);
+    ring(at, t/p.hold[0]);
+    local(p.center, () => {
+      const w=p.w, h=p.h;
+      c.fillStyle=ink+"BF"; c.beginPath(); c.roundRect(-w/2+4*s,-h/2+7*s,w,h,23*s); c.fill();
+      c.fillStyle=paper; c.beginPath(); c.roundRect(-w/2,-h/2,w,h,23*s); c.fill();
+      letters(p.text,0,0,ink);
+      stroke([[-w*.28,h*.50],[w*.32,h*.50]],accent,8*s);
+    }, -.06*(1-enter), .9+.1*enter);
+  }
+
+  // Travel by arc length. Do not invent bends or smooth the underlying projected track.
+  const stops = [0];
+  for (let i=1; i<(p.points || []).length; i++) {
+    const [x,y] = p.points[i], [a,b] = p.points[i-1];
+    stops.push(stops[i-1] + Math.hypot(x-a,y-b));
+  }
+  const length = stops[stops.length-1];
+  function point(d) {
+    let i = 1;
+    while (i < stops.length-1 && d > stops[i]) i++;
+    return mix(p.points[i-1],p.points[i],part(d,stops[i-1],stops[i]));
+  }
+  function vehicle(d, phase) {
+    const pos = point(d), a = point(d-15*s), b = point(d+15*s);
+    const angle = Math.atan2(b[1]-a[1], b[0]-a[0]);
+    const zoom = s * Math.min(1, phase*15, (1-phase)*14);
+    if (zoom <= 0) return;
+    if (p.marker === "boat") {
+      for(let i=0; i<64; i++) {
+        const v = (i*.618034+phase*6)%1, u = d - (26 + 86*v)*s;
+        if (u <= 0) continue;
+        const [x,y] = point(u), drift = (12+19*v+Math.sin(i*73)*5)*zoom*(i%2 ? -1 : 1);
+        disk(x-drift*Math.sin(angle), y+drift*Math.cos(angle), zoom*(3.3-2.3*v), paper+"CF");
+      }
+    }
+    local(pos, () => {
+      c.shadowColor = ink+"99"; c.shadowBlur = 5*ratio*s; c.shadowOffsetY = 4*ratio*s;
+      if (p.marker === "dot") {
+        disk(0,0,16,paper); disk(0,0,10,accent);
+      } else if (p.marker === "plane") {
+        const plane = new Path2D("M48 0 Q45 -7 12 -7 L-10 -43 L-18 -43 L-10 -7 L-33 -5 L-43 -17 L-47 -17 L-42 0 L-47 17 L-43 17 L-33 5 L-10 7 L-18 43 L-10 43 L12 7 Q45 7 48 0 Z");
+        c.fillStyle = paper; c.fill(plane); c.shadowColor = "transparent";
+        stroke([[16,0],[36,0]],accent,6); stroke([[-38,-10],[-38,10]],accent,4);
+      } else {
+        const hull = new Path2D("M-38 -16 Q-26 -22 8 -19 Q36 -17 52 0 Q36 17 8 19 Q-26 22 -38 16Z");
+        c.fillStyle=paper; c.fill(hull); c.shadowColor="transparent";
+        c.lineWidth=2; c.strokeStyle=ink; c.stroke(hull);
+        c.fillStyle=ink; c.fillRect(-27,-13,45,26); c.fillStyle=accent; c.fillRect(-26,-11,37,22);
+        c.fillStyle=line; c.fillRect(-21,-7,24,3); disk(28,0,4,ink);
+      }
+    }, angle, zoom);
+  }
+  function route(t) {
+    const phase = part(t,...p.travel), d = length * (.48*phase + .52*smooth(phase));
+    c.save(); c.setLineDash([2*s,15*s]); stroke(p.points,ink+"66",6*s); stroke(p.points,paper+"CC",4*s); c.restore();
+    const path = p.points.filter((_,i) => stops[i] < d);
+    path.push(point(d)); stroke(path,ink+"88",11*s); stroke(path,line,7*s);
+    for (const [label, at, time] of [[p.from,p.points[0],0],[p.to,p.points[p.points.length-1],p.travel[1]-.14]]) {
+      const age = part(t,time,time+.15);
+      if (!age) continue;
+      c.save(); c.globalAlpha *= arrive(age);
+      const [x,y] = label.center, dx = at[0]-x, dy = at[1]-y;
+      const q = 1/Math.max(1, Math.abs(dx)/(label.w/2+8*s), Math.abs(dy)/(label.h/2+4*s));
+      const arm = [at, mix(label.center,at,q)];
+      stroke(arm,ink+"80",5*s); stroke(arm,paper,2.5*s);
+      ring(at,age); letters(label,x,y+(1-arrive(age))*14*s,paper,true);
+      c.restore();
+    }
+    vehicle(d,phase);
+  }
+  let now = 0, ready = false;
+  function draw(seconds) {
+    now = +seconds;
+    const t = clamp(Math.round(now*fps) / last);
+    c.setTransform(ratio,0,0,ratio,0,0); c.clearRect(0,0,p.width,p.height);
+    if (!ready || t === 0 || t === 1) return;
+    const enter = arrive(part(t,0,p.hold[0]));
+    c.save(); c.globalAlpha = enter * smooth(part(1-t,0,1-p.hold[1]));
+    c.lineCap = "round"; c.lineJoin = "round";
+    if (p.kind === "route") route(t);
+    if (p.kind === "title") title(enter);
+    if (p.kind === "ticket") ticket(enter);
+    if (p.kind === "callout") callout(t,enter);
+    c.restore();
+  }
+  window.__timelines = { travel: {
+    duration() { return +root.dataset.duration }, time() { return now },
+    seek(sec) { draw(sec); return this }, pause() { return this },
+    play() { return this }, timeScale() { return 1 }
+  }};
+  document.fonts.load("64px Travel").then(fonts => { ready = fonts.length > 0; draw(now); });
+})();
+</script>
+</html>
