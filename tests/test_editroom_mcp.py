@@ -82,6 +82,22 @@ class SessionTests(unittest.TestCase):
                       reply(3, {"tools": [definition("get_project")], "nextCursor": "more"}),
                       reply(4, {"tools": [definition("list_media"), definition("save_project")]})]
 
+    def test_frame_response_separates_image_bytes_from_description(self):
+        frame = [{"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
+                 {"type": "text", "text": "Frame at 2s."}]
+        self.responses.side_effect = [*self.first, reply(5, {"content": frame})]
+        client = api.Client()
+        client.tools["get_frame"] = definition("get_frame")
+        self.assertEqual(client.picture("get_frame"), (b"\x89PNG\r\n\x1a\n", ["Frame at 2s."]))
+
+    def test_second_content_block_can_report_an_overwrite(self):
+        result = [{"type": "text", "text": "{}"}, {"type": "text", "text": '{"overwrote":["prior"]}'}]
+        self.responses.side_effect = [*self.first, reply(5, {"content": result})]
+        client = api.Client()
+        client.tools["move_clip"] = definition("move_clip")
+        with self.assertRaisesRegex(ValueError, "overwrite"):
+            client.call("move_clip")
+
     def test_session_returned_on_every_follow_up_and_never_rebound_on_error(self):
         self.responses.side_effect = [*self.first, reply(5, {"content": [{"type": "text", "text": "{}"}]}),
                                       reply(6, {"isError": True, "content": [{"type": "text", "text": "tab changed"}]})]

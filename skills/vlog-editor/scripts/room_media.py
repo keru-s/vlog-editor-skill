@@ -230,12 +230,23 @@ def source_report(saved, locate, live_source=None):
                 "relative_path": rel, "source_fingerprint": observed}
         if kind in ("video", "audio"):
             if (clip.get("speed", 1) <= 0 or any(clip.get(key) for key in
-                    ("ramp", "speedRamp", "reverse", "reversed", "freeze", "freezeFrame"))):
+                    ("ramp", "speedRamp", "reverse", "reversedFrom", "freezeFrame"))):
                 extra.append({"id": uid, "check": "nonlinear_source_mapping"})
                 continue
             begin, speed = clip["sourceStart"], clip.get("speed", 1)
             end = begin + length * speed
-            row.update(speed=float(speed), source=[float(begin), float(end)])
+            if clip.get("freeze"):
+                # A freeze samples one source instant. Check that point against half-open
+                # exclusions, without inventing a frame rate or consuming the hold length.
+                row["freeze_at"] = float(begin)
+                end = math.nextafter(float(begin), math.inf)
+                extra.append({"id": uid, "check": "freeze_source_frame"})
+            else:
+                if clip.get("reversed"):
+                    total = assets[asset_id]["duration"]
+                    begin, end = max(0, total - end), total - begin
+                    row["reversed"] = True
+                row.update(speed=float(speed), source=[float(begin), float(end)])
             leaf.update(source_start=float(begin), source_end=float(end))
         if motion and kind in ("video", "audio"):
             original = motion[1]

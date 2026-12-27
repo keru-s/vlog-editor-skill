@@ -53,6 +53,8 @@ class ProjectTests(unittest.TestCase):
                              source_start="number"),
             "save_project": spec(path="string", overwrite="boolean"), "export": spec(name="string"),
             "set_audio": spec(clip_id="string", gain_db="number"),
+            "remove_range": spec(start="number", end="number", tracks={"type": "array", "items": {"type":"string"}}),
+            "insert_gap": spec(at="number", duration="number"),
             "import_media": spec(paths={"type": "array", "items": {"type": "string"}}),
         }
         self.client.call.side_effect = self.dispatch
@@ -92,6 +94,99 @@ class ProjectTests(unittest.TestCase):
         for row, track in zip(self.disk["clips"][1:], [9, 2]):
             row["sourceAudio"] = dict(id=track, isFirst=track == 2, file={"size": self.path.stat().st_size})
         self.persist()
+
+    def test_range_rejects_empty_scope_or_partial_recordings_before_edit(self):
+        self.bind()
+        for tracks in ([], ["V1", "A1"]):
+            with self.assertRaises(ValueError):
+                self.p.run("remove_range", start=0, end=1, tracks=tracks)
+        self.assertFalse(self.actions)
+
+    def test_remove_range_checks_linked_sound_and_summarizes_once(self):
+        self.bind()
+        for row in self.live["clips"]:
+            row.update(start=5, end=6)
+        self.live["clips"].append(dict(id="title", kind="text", track="V1", start=1, end=2, duration=1))
+
+        def cut():
+            self.live["clips"].pop()
+            for row in self.live["clips"]:
+                row.update(start=3, end=4)
+
+        self.behavior["remove_range"] = cut
+        check = self.p.run("remove_range", start=1, end=3)["range_check"]
+        self.assertEqual((check["whole_clips_shifted"], check["whole_clips_removed"]), (3, 1))
+        self.assertEqual(len(self.actions), 1)
+
+    def test_move_stops_before_linked_audio_overwrites_another_recording(self):
+        self.bind()
+        self.client.tools["move_clip"] = spec(clip_id="string", start="number")
+        self.live["clips"].append(dict(id="voice", kind="audio", track="A2", start=2, end=4))
+        with self.assertRaisesRegex(ValueError, "overwrite clip voice"):
+            self.p.run("move_clip", clip_id="video", start=2)
+        self.assertFalse(self.actions)
+
+    def test_gap_stops_when_picture_moves_without_sound(self):
+        self.bind()
+        self.behavior["insert_gap"] = lambda: self.live["clips"][0].update(start=2, end=3)
+        with self.assertRaisesRegex(ValueError, "shift: lav"):
+            self.p.run("insert_gap", at=0, duration=2)
+
+    def test_local_view_keeps_revision_and_limits_captions(self):
+        self.bind()
+        self.live["clips"].append(dict(id="later", kind="audio", track="A1", start=4, end=6))
+        self.live["captions"] = {"clip_ids": ["lav", "later"]}
+        full = self.p.status()
+        view = editor.focused(full, [0, 1])
+        self.assertEqual(view["revision"], editor.focused(full)["revision"])
+        self.assertEqual(view["captions"]["clip_ids"], ["lav"])
+        self.assertEqual(view["later_by_track"], {"A1": 1})
+        self.assertEqual(len(view["clips"]), 3)
+
+    def test_adjacent_unsaved_titles_share_a_rounded_frame_edge(self):
+        self.client.tools["add_title"] = spec(text="string", start="number", track="string", duration="number")
+
+        def add():
+            args = self.actions[-1][1]
+            uid = args["text"]
+            self.live["clips"].append(dict(id=uid, kind="text", track="V1", start=round(args["start"], 3),
+                                           end=round(args["start"] + args["duration"], 3)))
+            return {"added": {"id": uid}}
+
+        self.behavior["add_title"] = add
+        rows = [dict(track="V1", start=0, duration=100/60, text="first"),
+                dict(track="V1", start=100/60, duration=1, text="second")]
+        self.assertEqual(self.p.repeat("add_title", rows)["completed"], 2)
+        with self.assertRaisesRegex(ValueError, "overwrite"):
+            self.p.run("add_title", **dict(rows[1], start=99/60))
+        self.assertEqual(len(self.actions), 2)
+
+    def test_partial_batch_never_replays_or_continues_after_timeout(self):
+        self.bind()
+        self.behavior["set_audio"] = Mock(side_effect=[{}, TimeoutError()])
+        with self.assertRaisesRegex(RuntimeError, "1 confirmed. Inspect item 2"):
+            self.p.repeat("set_audio", [dict(clip_id="lav", gain_db=n) for n in (-3, -6, -9)])
+        self.assertEqual([row["gain_db"] for _, row in self.actions], [-3, -6])
+
+    def test_preview_cannot_overwrite_or_follow_link_to_original(self):
+        self.client.tools["get_frame"] = spec(time="number")
+        (self.edit / "alias.png").symlink_to(self.path)
+        self.client.picture.return_value = (b"frame", ["frame at 1"])
+        report = self.p.run("get_frame", image="edit/cut.png", time=1)
+        self.assertEqual((self.root / report["image"]).read_bytes(), b"frame")
+        for target in ("edit/cut.png", "edit/alias.png"):
+            with self.assertRaisesRegex(ValueError, "preview file"):
+                self.p.run("get_frame", image=target, time=1)
+        self.assertEqual(self.path.read_bytes(), b"synthetic")
+
+    def test_reverse_and_freeze_check_original_times(self):
+        self.bind()
+        self.disk["clips"][0].update(freeze=True, duration=5)
+        self.disk["clips"][1].update(reversed=True)
+        hold, reverse, _ = media.source_report(self.disk, self.p.source)["base_leaves"]
+        self.assertEqual(hold["source_start"], .25)
+        self.assertTrue(.25 < hold["source_end"] < .251)
+        self.assertEqual((reverse["source_start"], reverse["source_end"]), (4.75, 5.75))
 
     def test_wrong_tab_even_between_preflight_and_dispatch(self):
         original = self.live["path"]
@@ -357,10 +452,11 @@ class ProjectTests(unittest.TestCase):
         def add():
             self.live["clips"] = [dict(id="v", kind="video", asset_id="ferry", linked_to="a"),
                                   dict(id="a", kind="audio", asset_id="ferry", linked_to="v")]
-            return {"added": self.live["clips"]}
+            return {"added": [{"id": "v"}, {"id": "a"}]}
         self.behavior["add_clip"] = add
         self.assertFalse(any(media.audio_tools(self.client.tools).values()))
-        self.p.run("add_clip", **ADD)
+        report = self.p.run("add_clip", **ADD)
+        self.assertEqual([c["kind"] for c in report["result"]["added"]], ["video", "audio"])
         self.assertNotIn(media.SELECT, self.actions[0][1])
         media.require_linked(media.by_id(self.live["clips"]), "v", None, item=self.asset)
         self.live["clips"][1]["source_audio_track_id"] = 9

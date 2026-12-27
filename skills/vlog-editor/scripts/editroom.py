@@ -28,15 +28,27 @@ from room_media import (
     source_report,
     source_state,
 )
+from room_ops import check_range, check_shift, focused, linked_ids, snap
 
-# Exclude automatic editing, downloads, account changes and arbitrary save-as.
+# Project-local tools only. Keep external downloads, library-wide notes and Magic out.
+PICTURES = {"get_frame": ".png", "look_at_media": ".jpg"}
+RANGES = {"remove_range", "insert_gap"}
+READ = {"list_looks", "export_status", "search_media", "playback"}
+ROUTES = {"get_project": "status", "list_media": "status", "new_project": "new",
+          "open_project": "open", "download_media": "external download",
+          "auto_edit": "Magic controls the whole edit", "note_media": "shared library notes"}
+# Reuse one session for different arguments. Prefer native lists for common parameters.
+PLACE = {"add_clip", "add_title", "add_solid"}
+REPEAT = PLACE | {"set_audio", "set_transform", "set_marker", "set_grade", "set_title_style",
+                  "set_effects", "set_solid_color", "set_transition", "add_track", "set_track",
+                  "move_clip"}
 EDIT = frozenset("""
     import_media add_clip add_track add_title add_solid set_solid_color move_clip trim_clip
     split_clip duplicate_clip delete_clips detach_audio set_source_audio_tracks set_speed
     set_speed_ramp set_audio set_effects set_transform set_grade set_transition set_sequence
     set_marker delete_markers set_in_out set_track set_title_style set_captions
-    save_project export export_status list_looks
-""".split())
+    save_project export freeze_frame reverse_clip history get_transcript analyze_media
+""".split()).union(PICTURES, RANGES, READ)
 
 
 def destination(root, name):
@@ -97,27 +109,41 @@ def revision(live):
     return hashlib.sha256(json.dumps(state, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def verify_placement(args, live, saved):
+def placement(args, fps):
+    if not {"start", "duration", "track"} <= args.keys():
+        raise ValueError("Set start, duration and track explicitly")
+    if args["start"] < 0 or args["duration"] <= 0 or args.get("source_start", 0) < 0:
+        raise ValueError("Check timeline and source intervals")
+    return dict(track=args["track"], start=snap(args["start"], fps),
+                duration=max(1 / fps, snap(args["duration"], fps)))
+
+
+def interval(row, saved_clips):
+    # MCP rounds to milliseconds. Restore precision only for matching placements.
+    left, right = row["start"], row["end"]
+    old = saved_clips.get(row["id"])
+    if old:
+        a, b = float(old["start"]), float(old["start"] + old["duration"])
+        if abs(a - left) <= .000500001 and abs(b - right) <= .000500001:
+            return a, b
+    return left, right
+
+
+def verify_placement(args, live, saved, *, moving=(), placed=()):
     track = args["track"]
     if not any(t["name"] == track and not t.get("locked") for t in live["tracks"]):
         raise ValueError("Choose an existing, unlocked track")
     start, duration = args["start"], args["duration"]
-    if start < 0 or duration <= 0 or args.get("source_start", 0) < 0:
+    if start < 0 or duration <= 0:
         raise ValueError("Check timeline and source intervals")
     saved_clips = by_id(saved["clips"])
+    saved_clips.update(placed)
     for row in live["clips"]:
-        if row["track"] != track:
+        if row["track"] != track or row["id"] in moving:
             continue
-        left, right = row["start"], row["end"]
-        # get_project rounds to milliseconds. At 60 fps a shared cut at frame
-        # 100 reads as 1.667. Recover precision only for the same saved placement.
-        old = saved_clips.get(row["id"])
-        if old:
-            a, b = float(old["start"]), float(old["start"] + old["duration"])
-            if abs(a - left) <= .000500001 and abs(b - right) <= .000500001:
-                left, right = a, b
+        left, right = interval(row, saved_clips)
         if right > start + 1e-9 and left < start + duration - 1e-9:
-            if not old and min(right - start, start + duration - left) <= .000500001:
+            if row["id"] not in saved_clips and min(right - start, start + duration - left) <= .000500001:
                 raise ValueError("Ambiguous rounded edge. Save and verify exact clip times first.")
             raise ValueError(f"Placement would overwrite clip {row['id']}")
 
@@ -204,10 +230,10 @@ class Project:
                 "markers": live.get("markers"), "in_out": live.get("in_out"), "captions": live.get("captions"),
                 "recording_tools": audio_tools(self.client.tools), "saved_mapping_issues": issues}
 
-    def preflight(self, tool, args, live, saved):
-        if tool not in EDIT or tool not in self.client.tools:
-            raise ValueError(f"Unavailable or outside the project command set: {tool}")
+    def preflight(self, tool, args, live, saved, placed=()):
         validate(args, self.client.tools[tool]["inputSchema"])
+        if "clip_ids" in args and not args["clip_ids"]:
+            raise ValueError("Supply explicit clip IDs. An empty list can affect all captions.")
         if tool == "save_project" and args:
             raise ValueError("Save in place with no arguments")
         if tool == "import_media":
@@ -225,10 +251,8 @@ class Project:
                 raise ValueError("Supply a new export basename without folders")
         if tool == "set_grade" and str(args.get("look", "")).lower().endswith(".cube"):
             self.source(args["look"])
-        if tool in ("add_clip", "add_title", "add_solid"):
-            if not {"start", "duration", "track"} <= args.keys():
-                raise ValueError("Set start, duration and track explicitly")
-            verify_placement(args, live, saved)
+        if tool in PLACE:
+            verify_placement(placement(args, live["sequence"]["fps"]), live, saved, placed=placed)
         clips = by_id(live["clips"])
         locked = {t["name"] for t in live["tracks"] if t.get("locked")}
         for uid in args.get("clip_ids", []) + ([args["clip_id"]] if "clip_id" in args else []):
@@ -238,6 +262,26 @@ class Project:
             # Editroom permits changing a locked track's mute and level.
             if tool != "set_track" or set(args) != {"track", "locked"}:
                 raise ValueError("Target track is locked. Handle an authorized unlock separately.")
+        if tool in ("move_clip", "duplicate_clip", "freeze_frame", "reverse_clip", "split_clip",
+                    "trim_clip", "delete_clips", "set_speed", "set_speed_ramp", "detach_audio"):
+            targets = set(args["clip_ids"] if tool == "delete_clips" else [args["clip_id"]])
+            group = targets.union(*(linked_ids(clips[uid]) for uid in targets))
+            group.update(uid for uid, row in clips.items() if linked_ids(row) & targets)
+            if any(clips[uid]["track"] in locked for uid in group):
+                raise ValueError("A linked clip is on a locked track")
+            if tool in ("move_clip", "duplicate_clip"):
+                prior = by_id(saved["clips"])
+                spans = {uid: interval(clips[uid], prior) for uid in group}
+                first = min(a for a, b in spans.values())
+                anchor = spans[args["clip_id"]][0] if tool == "move_clip" else first
+                at = snap(args.get("start", max(b for a, b in spans.values())), live["sequence"]["fps"])
+                for uid in group:
+                    row = clips[uid]
+                    left, right = spans[uid]
+                    track = args.get("track", row["track"]) if uid == args["clip_id"] else row["track"]
+                    verify_placement(dict(track=track, start=at + (left - anchor),
+                                          duration=right - left), live, saved,
+                                     moving=group if tool == "move_clip" else ())
         bound = binding_check(saved, self.client.tools)
         asset = args.get("asset_id")
         if tool == "set_source_audio_tracks":
@@ -248,7 +292,10 @@ class Project:
         needed.update(c["asset_id"] for c in clips.values() if "asset_id" in c)
         if asset:
             needed.add(asset)
-        media = list_ready(self.client, self.wait, needed=needed)
+        # A timeline-only change needs no library round trip on a default-audio project.
+        inspect = (asset or bound or tool in ("export", "save_project")
+                   or any(c.get("source_audio_track_id") is not None for c in clips.values()))
+        media = list_ready(self.client, self.wait, needed=needed) if inspect else {}
         check_bindings(saved, self.client.tools, clips, media)
         if asset:
             item = media.get(asset)
@@ -294,30 +341,59 @@ class Project:
                         raise ValueError("Media still loading. Check before exporting.")
         return media
 
-    def run(self, tool, *, expect=None, **args):
+    def run(self, tool, *, expect=None, image=None, **args):
+        return self._execute(tool, args, self.active(), expect, image)[0]
+
+    def _execute(self, tool, args, live, expect, image=None, placed=()):
         saved = self.saved()
-        live = self.active()
         token = revision(live)
         if expect is not None and expect != token:
             raise ValueError("Stale timeline revision. Recheck before editing.")
-        if tool in ("export_status", "list_looks"):
-            return {"result": self.client.call(tool, **args), "revision": token}
-        media = self.preflight(tool, args, live, saved)
+        if tool not in EDIT or tool not in self.client.tools:
+            raise ValueError(f"Unavailable or outside the project command set: {tool}")
+        if tool == "history" and not expect:
+            raise ValueError("Confirm the most recent operation and pass --expect before undo/redo")
+        if (image is not None) != (tool in PICTURES):
+            raise ValueError("Use --image with get_frame (.png) or look_at_media (.jpg) only")
+        if tool in READ:
+            return {"result": self.client.call(tool, **args), "revision": token}, live
+        media = self.preflight(tool, args, live, saved, placed)
+        if tool in RANGES:
+            plan = check_range(tool, args, live)
         if tool == "set_source_audio_tracks":
             video = linked_video(by_id(live["clips"]), args["clip_id"])
         if tool == "export":
             folder = export_directory(self.root, self.room)
         if revision(self.active()) != token:
             raise ValueError("Timeline changed before the operation")
+        if tool in PICTURES:
+            target = self.root / image
+            if (Path(image).is_absolute() or ".." in Path(image).parts or has_symlink(target)
+                    or target.suffix != PICTURES[tool] or not target.parent.is_dir()
+                    or target.exists() or target.is_relative_to(self.media)):
+                raise ValueError("Use a new project-relative preview file outside originals")
+            pixels, notes = self.client.picture(tool, **args)
+            if revision(self.active()) != token:
+                raise ValueError("Timeline changed during preview. Discarding frame.")
+            with target.open("xb") as handle:
+                handle.write(pixels)
+            return {"image": str(image), "notes": notes, "revision": token}, live
         response = self.client.call(tool, **args)
         after = self.active()
         next_revision = revision(after)
         clips = by_id(after["clips"])
-        if isinstance(response, dict) and (response.get("overwritten") or response.get("failed")):
+        if isinstance(response, dict) and (response.get("overwritten") or response.get("overwrote")
+                                           or response.get("failed")):
             raise ValueError("Partial edit or overwrite. Inspect the timeline before continuing.")
         if tool == "add_clip" and media[args["asset_id"]]["kind"] == "video":
-            video, = [c["id"] for c in response["added"] if c["kind"] == "video"]
+            # Editroom 1.6 reports only ID, track and times here. Resolve the kind
+            # from the read-back already in hand instead of retrying the insertion.
+            video, = [c["id"] for c in response["added"] if clips[c["id"]]["kind"] == "video"]
+            if video in by_id(live["clips"]) or clips[video].get("asset_id") != args["asset_id"]:
+                raise ValueError("Could not verify the newly inserted video")
             require_linked(clips, video, args.get(SELECT), item=media[args["asset_id"]])
+            for entry in response["added"]:
+                entry["kind"] = clips[entry["id"]]["kind"]
         elif tool == "set_source_audio_tracks":
             require_linked(clips, video, args[SELECT])
         if tool == "save_project":
@@ -333,7 +409,43 @@ class Project:
             path = Path(response["file"]).resolve()
             if path.parent != folder or (response.get("status") == "done" and not path.is_file()):
                 raise ValueError("Unexpected export folder. Inspect export_status. Do not retry.")
-        return {"result": response, "revision": next_revision}
+        report = {"result": response, "revision": next_revision}
+        if tool in RANGES:
+            report["range_check"] = check_shift(live, after, plan)
+        return report, after
+
+    def repeat(self, tool, rows, *, expect=None):
+        """One session, separate verified edits, never a transaction or automatic retry."""
+        if tool not in REPEAT or tool not in self.client.tools or not rows:
+            raise ValueError(f"Use a nonempty array for one of: {', '.join(sorted(REPEAT))}")
+        live = self.active()
+        fps = live["sequence"]["fps"]
+        for row in rows:
+            validate(row, self.client.tools[tool]["inputSchema"])
+            if tool in PLACE:
+                placement(row, fps)
+        ids = []
+        placed = {}
+        for i, row in enumerate(rows):
+            try:
+                # Reuse the previous read-back for planning, never the final active-tab check.
+                report, after = self._execute(tool, row, live, expect, placed=placed)
+                if tool in PLACE:
+                    previous = by_id(live["clips"])
+                    new = [c for c in after["clips"] if c["id"] not in previous]
+                    if not new:
+                        raise ValueError("Missing new clip in timeline")
+                    # Adjacent shots may share an unsaved frame edge rounded by get_project.
+                    placed.update({c["id"]: placement(row, fps) for c in new})
+                    ids.append([c["id"] for c in new])
+                elif tool == "set_marker":
+                    ids.append(report["result"]["id"])
+                live = after
+            except Exception as exc:
+                raise RuntimeError(f"{i} confirmed. Inspect item {i+1} before continuing. "
+                                   f"Do not replay the list. {exc}") from exc
+            expect = report["revision"]
+        return {"completed": len(rows), "revision": expect, "ids": ids}
 
 
 def main(argv=None, *, projects=PROJECTS):
@@ -346,12 +458,17 @@ def main(argv=None, *, projects=PROJECTS):
     parser.add_argument("--expect", help="Revision from status or the last operation")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("probe").add_argument("tools", nargs="*", help="Include these live schemas")
-    for name in ("new", "open", "status", "sources"):
-        commands.add_parser(name)
+    for name in ("new", "open", "status"):
+        view = commands.add_parser(name).add_mutually_exclusive_group()
+        view.add_argument("--summary", action="store_true", help="Counts, tracks and revision only")
+        view.add_argument("--span", type=float, nargs=2, metavar=("START", "END"),
+                          help="Show only clips and media intersecting these timeline seconds")
+    commands.add_parser("sources")
     commands.add_parser("checkpoint", help="Offline copy of an already saved .room").add_argument("sibling")
     run = commands.add_parser("run")
     run.add_argument("tool")
-    run.add_argument("arguments", nargs="?", default="{}", help="JSON object or - for stdin")
+    run.add_argument("arguments", nargs="?", default="{}", help="JSON object, per-item array or - for stdin")
+    run.add_argument("--image", type=Path, help="New project-relative preview path for image tools")
     args = parser.parse_args(argv)
     try:
         if args.command != "probe":
@@ -368,6 +485,9 @@ def main(argv=None, *, projects=PROJECTS):
             if args.command == "probe":
                 report = {**client.build, "pid": client.pid, "port": client.port, "app": str(client.exe),
                           "tools": sorted(client.tools), "recording_tools": audio_tools(client.tools),
+                          "outside_run": {k: ROUTES.get(k, "not reviewed for this version")
+                                          for k in sorted(client.tools.keys() - EDIT)},
+                          "per_item_array": sorted(client.tools.keys() & REPEAT),
                           "schemas": {k: client.tools.get(k) for k in args.tools}}
             else:
                 project = Project(client, root, args.room)
@@ -376,13 +496,19 @@ def main(argv=None, *, projects=PROJECTS):
                     payload = sys.stdin.read() if args.arguments == "-" else args.arguments
                     data = json.loads(payload, object_pairs_hook=room_diff.unique_keys,
                                       parse_constant=room_diff.reject_constant)
-                    if not isinstance(data, dict):
-                        raise ValueError("Expected one JSON object")
-                    report = project.run(args.tool, expect=args.expect, **data)
+                    if isinstance(data, list) and args.image is None:
+                        report = project.repeat(args.tool, data, expect=args.expect)
+                    elif isinstance(data, dict):
+                        report = project.run(args.tool, expect=args.expect, image=args.image, **data)
+                    else:
+                        raise ValueError("Expected a JSON object or an array of single-item arguments")
                 elif args.command == "status":
                     report = project.status()
                 else:
                     report = project.select(new=args.command == "new")
+                if args.command in ("status", "new", "open") and (args.summary or args.span):
+                    view = focused(report, args.span)
+                    report = {**view, **{k: report[k] for k in ("was_open", "missing") if k in report}}
     except (ValueError, TypeError, AttributeError, KeyError, OSError, ArithmeticError, RuntimeError, sqlite3.Error,
             http.client.HTTPException, subprocess.SubprocessError) as exc:
         parser.error(f"{exc} Check the live project and previous result before retrying.")

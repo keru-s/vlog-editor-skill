@@ -50,6 +50,23 @@ diff -qr "$repo/skills/vlog-editor" .agents/skills/vlog-editor
 | “只删报价和相关声画处理，画面剪点锁定。” | 从同一原版另起。报价有字幕、跳字，配乐文件已预先压低，另有干净原曲。对听修改处和两侧，确认字、声音与多余的压低都消失，逐项核对锁定内容。 |
 | “只提安静海岸的剪法，先别动项目。” | 只给潮线、光影和风声。核对建议有可定位的变化，能分清已知与待听内容。比较项目文件，确认没有写入。 |
 
+## Editroom 接口复核
+
+对照 [1.6 工具定义与实现](https://github.com/robbietilton/Editroom/blob/v1.6/Editroom/MCP/MCPTools.swift) 和运行中应用的 `vlog editroom probe`。本版共 48 项。升级时核对新增项、参数、回执和副作用，尤其检查 `outside_run` 中尚未审阅的工具。保留按本机能力探测的独立录音支持。
+
+| 范围 | 工具 |
+| --- | --- |
+| 专用入口 new、open、status | new_project、open_project、get_project、list_media |
+| 素材与预览 | import_media、search_media、get_transcript、analyze_media、look_at_media、get_frame、playback |
+| 时间线 | remove_range、insert_gap、delete_clips、trim_clip、split_clip、move_clip、duplicate_clip、add_clip、detach_audio |
+| 轨道与标记 | set_sequence、add_track、set_track、set_marker、delete_markers、set_in_out |
+| 速度与画面 | freeze_frame、reverse_clip、set_speed、set_speed_ramp、set_transform、set_transition、list_looks、set_grade、set_effects |
+| 声音与图文 | set_audio、set_captions、add_title、set_title_style、add_solid、set_solid_color |
+| 撤销、保存与输出 | history、save_project、export、export_status |
+| 超出工程内操作 | note_media 写共享备注，download_media 外部下载，auto_edit 将整片交给 Magic |
+
+用[原生时间线模型](https://github.com/robbietilton/Editroom/blob/v1.6/Editroom/Model/Project.swift#L1047-L1118)和字幕布局做隔离复核。在 30 fps 合成时间线上删除 165 帧，471 个后续片段的 ID 和源时间保持，统一提前 5.5 秒。另测跨界音画、字幕、锁定轨与插空。标记和入出点留在原时间。只选画面轨会留下关联原声。模型实验与接口清单检查都不代表完整应用的写入和导出验证。
+
 ## 实测边界
 
 - 自动化使用真实 SQLite、临时文件、合成 JPEG、FFmpeg 和 ffprobe。部分素材探测、Editroom 工具、进程和网络响应使用替身。运行单元测试不会启动编辑器。

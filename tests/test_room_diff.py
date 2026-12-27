@@ -69,6 +69,31 @@ class RoomDiffTests(unittest.TestCase):
         self.assertIs(report["passed"], passed, report)
         return report
 
+    def test_range_collapses_exact_shifts_and_removals_only(self):
+        self.mic.update(duration=2)
+        self.shot["start"] = self.mic["start"] = 6
+        self.title.update(start=2)
+        self.left.write_text(json.dumps(self.data))
+        self.cut["clips"].remove(self.title)
+        self.shot["start"] = self.mic["start"] = 3
+        options = ("--remove-range", "1", "4")
+        report = self.inspect(True, *options)
+        self.assertEqual(report["verified_range"], {"shifted": 2, "removed": 1})
+        self.assertFalse(report["changes"])
+        self.shot["sourceStart"] += .1
+        self.assertEqual(self.inspect(False, *options)["changes"][0]["field"], "sourceStart")
+
+    def test_gap_detects_partial_link_and_one_frame_drift(self):
+        self.mic.update(duration=2)
+        self.left.write_text(json.dumps(self.data))
+        options = ("--insert-gap", "0", "1", "--tracks", "V1")
+        self.shot["start"] = 1
+        self.inspect(False, *options)
+        self.mic["start"] = 1 + 1/60
+        self.inspect(False, *options, "A1")
+        self.mic["start"] = 1
+        self.inspect(True, *options, "A1")
+
     def test_only_title_text_can_change_by_stable_id(self):
         self.title["text"]["string"] = "new-private-title"
         self.cut["assets"][0]["bookmark"] = "opaque-refresh"

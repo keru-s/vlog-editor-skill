@@ -1,6 +1,7 @@
 """Discover a local Editroom installation and talk to that process's MCP server."""
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import math
@@ -164,7 +165,7 @@ class Client:
         finally:
             connection.close()
 
-    def call(self, tool, **args):
+    def _content(self, tool, args):
         if tool not in self.tools:
             raise ValueError(f"Unsupported Editroom tool: {tool}")
         schema = self.tools[tool]["inputSchema"]
@@ -175,6 +176,23 @@ class Client:
         content = result["content"]
         if result.get("isError"):
             raise ValueError(content[0].get("text", "Editroom failed"))
+        return content
+
+    def picture(self, tool, **args):
+        content = self._content(tool, args)
+        image, = [c for c in content if c.get("type") == "image"]
+        mime = "image/png" if tool == "get_frame" else "image/jpeg"
+        data = base64.b64decode(image["data"], validate=True)
+        if image.get("mimeType") != mime or not data.startswith(
+                b"\x89PNG\r\n\x1a\n" if mime == "image/png" else b"\xff\xd8\xff"):
+            raise ValueError("Unexpected Editroom preview format")
+        return data, [c["text"] for c in content if c.get("type") == "text"]
+
+    def call(self, tool, **args):
+        content = self._content(tool, args)
+        if len(content) > 1 and any('"overwrote"' in c.get("text", "") for c in content[1:]):
+            raise ValueError("Editroom reports an overwrite. Inspect before continuing: "
+                             + content[-1]["text"])
         if len(content) != 1 or content[0].get("type") != "text":
             raise ValueError(f"Unexpected response for {tool}. Read back before retrying.")
         text = content[0]["text"]

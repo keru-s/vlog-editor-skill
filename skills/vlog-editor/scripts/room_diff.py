@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from common import PROJECTS, project_file, project_root
+from room_ops import range_times
 
 GROUPS = ("assets", "videoTracks", "audioTracks", "clips")
 ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -70,7 +71,49 @@ def differences(old, new, prefix=()):
         yield prefix
 
 
-def compare(before, after, *, allow=(), add=(), remove=()):
+def range_changes(project, new, cut, gap, tracks):
+    """Only collapse exact whole-clip shifts and deletions. Surface every boundary edit."""
+    fps = float(project["fps"])
+    start, pivot, delta = range_times(*(cut or gap), fps, cut=bool(cut))
+    names = {f"{prefix}{i}": row["id"] for group, prefix in (("audioTracks", "A"), ("videoTracks", "V"))
+             for i, row in enumerate(project[group], 1) if not row.get("locked")}
+    selected = {names[k] for k in tracks} if tracks is not None else set(names.values())
+    if not selected:
+        raise ValueError("No unlocked tracks selected")
+    expected = set()
+    errors = []
+    links = {}
+    affected = set()
+    for c in project["clips"]:
+        included = c["trackID"] in selected
+        if c.get("linkID"):
+            links.setdefault(c["linkID"], set()).add(included)
+            if float(c["start"] + c["duration"]) > start + .5 / fps:
+                affected.add(c["linkID"])
+        if not included:
+            continue
+        uid = c["id"]
+        left, right = float(c["start"]), float(c["start"] + c["duration"])
+        current = new.get(uid)
+        if left >= pivot - .5 / fps:
+            if (current and current[0] == "clips" and not isinstance(current[1]["start"], bool)
+                    and abs(float(current[1]["start"]) - left - delta) < 1e-6):
+                expected.add((uid, "changed", ("start",)))
+            else:
+                errors.append(f"Incorrect shift: {uid}")
+        elif cut and left >= start - .5 / fps and right <= pivot + .5 / fps:
+            if current:
+                errors.append(f"Expected deletion: {uid}")
+            else:
+                expected.add((uid, "removed", ()))
+        elif right > start + .5 / fps and current and current[1] == c:
+            errors.append(f"Uncut boundary: {uid}")
+    if any(len(links[key]) > 1 for key in affected):
+        errors.append("Range would separate linked clips")
+    return expected, errors
+
+
+def compare(before, after, *, allow=(), add=(), remove=(), cut=None, gap=None, tracks=None):
     old, new = index(before), index(after)
     permissions = set()
     for rule in allow:
@@ -95,9 +138,12 @@ def compare(before, after, *, allow=(), add=(), remove=()):
                     locked.add(row["assetID"])
 
     matched, changes, reordered = set(), [], []
+    expected, errors = range_changes(before["project"], new, cut, gap, tracks) if cut or gap else (set(), [])
     ignored = 0
 
     def record(group, uid, field, action="changed"):
+        if uid not in locked and (uid, action, field) in expected:
+            return
         rules = {r for r in permissions if r[:2] == (uid, action) and field[:len(r[2])] == r[2]}
         matched.update(rules)
         label = ".".join(k if FIELD.fullmatch(k) or k.isdecimal() else "?" for k in field)
@@ -140,7 +186,6 @@ def compare(before, after, *, allow=(), add=(), remove=()):
                     continue
                 record(group, uid, field)
 
-    errors = []
     for project in (a, b):
         tracks = {r["id"] for group in ("audioTracks", "videoTracks") for r in project[group]}
         assets = {r["id"] for r in project["assets"]}
@@ -152,8 +197,12 @@ def compare(before, after, *, allow=(), add=(), remove=()):
         errors.append("Unexpected or locked changes")
     if permissions - matched:
         errors.append("Requested change did not occur")
-    return {"passed": not errors, "changes": changes, "errors": errors,
-            "ignoredBookmarkChanges": ignored, "reordered": reordered}
+    result = {"passed": not errors, "changes": changes, "errors": errors,
+              "ignoredBookmarkChanges": ignored, "reordered": reordered}
+    if cut or gap:
+        result["verified_range"] = {key: sum(action == value for _, action, _ in expected)
+                                    for key, value in (("shifted", "changed"), ("removed", "removed"))}
+    return result
 
 
 def main(argv=None, *, projects=PROJECTS):
@@ -165,14 +214,21 @@ def main(argv=None, *, projects=PROJECTS):
                         help="Require this field or subtree to change, e.g. ID:text.string (repeatable)")
     parser.add_argument("--add", action="append", default=[], metavar="ID", help="Require added ID (repeatable)")
     parser.add_argument("--remove", action="append", default=[], metavar="ID", help="Require removed ID (repeatable)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--remove-range", nargs=2, type=float, metavar=("START", "END"))
+    mode.add_argument("--insert-gap", nargs=2, type=float, metavar=("AT", "DURATION"))
+    parser.add_argument("--tracks", nargs="+", help="Range scope, e.g. V1 A1 (default all unlocked)")
     args = parser.parse_args(argv)
+    if args.tracks and not (args.remove_range or args.insert_gap):
+        parser.error("--tracks requires a range operation")
     try:
         root = project_root(args.project, projects)
         if args.before == args.after:
             raise ValueError("Use two distinct files")
         report = compare(read(root, args.before), read(root, args.after),
-                         allow=args.allow, add=args.add, remove=args.remove)
-    except (ValueError, KeyError, OSError, TypeError, InvalidOperation, RuntimeError):
+                         allow=args.allow, add=args.add, remove=args.remove,
+                         cut=args.remove_range, gap=args.insert_gap, tracks=args.tracks)
+    except (ValueError, KeyError, OSError, TypeError, InvalidOperation, RuntimeError, OverflowError):
         report = {"passed": False, "errors": ["Invalid project, .room v1 data or scope"]}
     print(json.dumps(report, ensure_ascii=False))
     return 0 if report["passed"] else 1

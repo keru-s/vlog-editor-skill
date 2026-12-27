@@ -16,7 +16,7 @@ metadata:
 - **只分析或提方案**时项目只读。[拆解参考片](references/reference-cut.md)、[诊断成片](references/diagnostics.md)或[构思剪法](references/editorial.md#整片试排)，给出建议和证据缺口即止。
 - **建库或找片**用[素材库](references/media-library.md)按事件记录或查找素材。找一句话时返回相对路径、源秒和听到的内容，区分原声、转写和推测。
 - **新片或整片重剪**先做[整片试排](references/editorial.md#整片试排)，用 [Editroom](references/editroom.md) 交完整有声 Demo 和可编辑的 `.room`，整版确认后[精剪](references/finishing.md)。
-- **沿用原版修订**先查[改动范围与关联层](references/editroom.md#修订前核对关联层)，只改获准部分。
+- **沿用原版修订**先查[改动范围与关联层](references/editroom.md#修订前核对关联层)。整段收口用 `remove_range`，整段让位用 `insert_gap`。写循环前先查[原生批量操作](references/editroom.md#按目的选命令)。
 - **单做转场、花字或拼图**按[实拍选设计](references/creative.md)。水面倒影、票根翻面或实物显字查[实景 MG 动画](references/compositing.md#用实拍做动效)。
 - **交付**查[实际输出](references/delivery.md)。恢复工程查[保存与恢复](references/editroom.md#保存与恢复)，复用或清理查[资产](references/shared-assets.md)。
 
