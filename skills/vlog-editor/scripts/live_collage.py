@@ -1,4 +1,4 @@
-"""Render 2–4 prepared, simultaneous Rec.709 video windows at normal speed."""
+"""Render 1–4 prepared Rec.709 clips on a still or moving background."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import os
 import subprocess as sp
 from contextlib import ExitStack, closing, contextmanager
 from fractions import Fraction
+from itertools import repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -168,26 +169,30 @@ def read_frame(process, info, box, index):
     return Image.frombytes("RGB", size, data)
 
 
+def window_frames(path, info, box, count):
+    start, end = info["span"]
+    yield from repeat(None, start)
+    with decoder(path, info, box, end - start) as reader:
+        for i in range(end - start):
+            yield read_frame(reader, info, box, i)
+        if reader.wait(timeout=60):
+            raise RuntimeError(f"FFmpeg decoding failed for {info['path']}")
+    yield from repeat(None, count - end)
+
+
 def sequence(paths, infos, size, boxes, count, design, timeline=None):
     from live_layout import compose, mount
 
     with ExitStack() as stack:
         readers = [
-            stack.enter_context(decoder(path, info, box, count))
+            stack.enter_context(closing(window_frames(path, info, box, count)))
             for path, info, box in zip(paths, infos, boxes, strict=True)
         ]
         base = None
-        for i in range(count):
-            frames = [
-                read_frame(reader, info, box, i)
-                for reader, info, box in zip(readers, infos, boxes, strict=True)
-            ]
+        for i, frames in enumerate(zip(*readers, strict=True)):
             if i == 0:
                 base = mount(size, boxes, frames, design)
             yield compose(base, boxes, frames, design, i, count, timeline)
-        for reader, info in zip(readers, infos, strict=True):
-            if reader.wait(timeout=60):
-                raise RuntimeError(f"FFmpeg decoding failed for {info['path']}")
 
 
 def run(args, projects=None):
@@ -196,8 +201,8 @@ def run(args, projects=None):
     output_options = {} if projects is None else {"projects": projects}
     dest, trip, media = checked_output(args.output, reuse=args.reuse, **output_options)
     count = args.frames
-    if not 2 <= len(args.inputs) <= 4:
-        raise ValueError("Supply 2–4 prepared video excerpts in order")
+    if not 1 <= len(args.inputs) <= 4:
+        raise ValueError("Supply 1–4 prepared video excerpts in order")
     if not 2 <= count <= 1200:
         raise ValueError("Use 2–1200 frames on a 60 fps timeline")
     sources = [local_source(value, trip, media) for value in args.inputs]
@@ -220,12 +225,22 @@ def run(args, projects=None):
     size = (1280, 720) if args.preview else (3840, 2160)
     if args.vertical:
         size = size[::-1]
-    infos = [inspect_source(path, trip, count) for path in paths]
+    windows = design["windows"] if design is not None else [{}] * len(paths)
+    if len(windows) != len(paths):
+        raise ValueError("Expected one layout window per input")
+    if len(windows) == 1 and design is None:
+        raise ValueError("Supply --design to place a single video over a still")
+    infos = []
+    for path, window in zip(paths, windows, strict=True):
+        start, end = live_layout.window_span(window, count)
+        info = inspect_source(path, trip, end - start)
+        info["span"] = [start, end]
+        if window.get("hold_outside"):
+            info["hold_outside"] = True
+        infos.append(info)
     boxes, timeline = live_layout.animation_plan(
         size, [info["size"] for info in infos], design, count
     )
-    if len(boxes) != len(paths):
-        raise ValueError("Expected one layout window per input")
     for index, (info, box) in enumerate(zip(infos, boxes, strict=True)):
         x, y, w, h = box
         if (
@@ -238,7 +253,8 @@ def run(args, projects=None):
             or h > info["size"][1]
         ):
             raise ValueError(f"Invalid layout window for {info['path']}: {box}")
-        info["window"] = timeline[0][index].box if timeline is not None else box
+        start = info["span"][0]
+        info["window"] = timeline[start][index].box if timeline is not None else box
         if timeline is not None:
             info["decoded_size"] = box[2:]
 
@@ -306,9 +322,11 @@ def run(args, projects=None):
 def parser():
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("output", type=Path, help="Fresh project-local .mov")
-    options.add_argument("inputs", nargs="+", help="2–4 prepared Rec.709 excerpts")
     options.add_argument(
-        "--frames", type=int, required=True, help="Common frame count at 60 fps"
+        "inputs", nargs="+", help="2–4 Rec.709 excerpts or 1 with --design"
+    )
+    options.add_argument(
+        "--frames", type=int, required=True, help="Total output frames at 60 fps"
     )
     options.add_argument(
         "--preview",

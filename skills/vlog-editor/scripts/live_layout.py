@@ -46,8 +46,9 @@ def _automatic(size, sources):
 
 def windows(size, sources, design=None):
     """Use the same UHD pixel budget for proxies and masters."""
-    if not 2 <= len(sources) <= 4 or any(min(s) < 2 for s in sources):
-        raise ValueError("Supply 2–4 usable video dimensions")
+    minimum = 1 if design is not None else 2
+    if not minimum <= len(sources) <= 4 or any(min(s) < 2 for s in sources):
+        raise ValueError(f"Supply {minimum}–4 usable video dimensions")
     W, H = full = (3840, 2160) if size[0] >= size[1] else (2160, 3840)
     ratio = size[0] / W
     if size[1] != round(H * ratio) or ratio > 1:
@@ -182,6 +183,19 @@ def _interpolate(states, count):
         }
 
 
+def window_span(item, count):
+    """The half-open interval during which this window consumes its source."""
+    span = item.get("span", [0, count])
+    if (
+        not isinstance(span, list)
+        or len(span) != 2
+        or any(type(frame) is not int for frame in span)
+        or not 0 <= span[0] < span[1] <= count
+    ):
+        raise ValueError("Use span [first, end) in whole frames within the insert")
+    return span
+
+
 def animation_plan(size, sources, design, count):
     """Fit every frame at its UHD size, then choose a single maximum decode size."""
     if design is None or not any(
@@ -206,15 +220,18 @@ def animation_plan(size, sources, design, count):
     # Each decoder has one fixed resolution to avoid seek/restart artifacts.
     # The largest displayed width and height correspond to the same source
     # aspect ratio, so subsequent per-frame scaling never enlarges the decode.
-    peak = [
-        (
-            0,
-            0,
-            max(row[i].box[2] for row in timeline),
-            max(row[i].box[3] for row in timeline),
+    peak = []
+    for i, item in enumerate(design["windows"]):
+        start, end = window_span(item, count)
+        active = timeline[start:end]
+        peak.append(
+            (
+                0,
+                0,
+                max(row[i].box[2] for row in active),
+                max(row[i].box[3] for row in active),
+            )
         )
-        for i in range(len(sources))
-    ]
     return peak, timeline
 
 
@@ -249,7 +266,9 @@ def read_design(path, trip, media):
     for item in plan["windows"]:
         if set(item) - {
             "box",
+            "span",
             "matte",
+            "hold_outside",
             "reveal",
             "keyframes",
             "card",
@@ -259,6 +278,10 @@ def read_design(path, trip, media):
         }:
             raise ValueError("Each window needs a normalized box [x,y,w,h]")
         _box(item.get("box"))
+        if type(item.get("hold_outside", False)) is not bool:
+            raise ValueError("hold_outside must be a boolean")
+        if item.get("hold_outside") and ("matte" not in item or "reveal" in item):
+            raise ValueError("hold_outside requires a static matte without reveal")
         if "matte" in item:
             item["matte"] = asset(item["matte"])
     for item in plan.get("layers", []):
@@ -285,11 +308,23 @@ def mount(size, boxes, first_frames, design=None):
             base = stock(size).copy()
         for item, (_, _, a, b) in zip(design["windows"], boxes, strict=True):
             if "matte" in item:
-                item["_mask"] = (
-                    _image(item["matte"])
-                    .convert("L")
-                    .resize((a, b), Image.Resampling.LANCZOS)
-                )
+                matte = _image(item["matte"])
+                mask = matte.convert("L").resize((a, b), Image.Resampling.LANCZOS)
+                if item.get("hold_outside"):
+                    if (
+                        matte.has_transparency_data
+                        and matte.convert("RGBA").getchannel("A").getextrema()[0] < 255
+                    ):
+                        raise ValueError(
+                            "Use an opaque grayscale matte for hold_outside"
+                        )
+                    low, high = mask.getextrema()
+                    if low == high:
+                        raise ValueError(
+                            "A motion matte must separate moving and held areas"
+                        )
+                    item.pop("_still", None)
+                item["_mask"] = mask
         for item in design.get("layers", []):
             x, y, a, b = item["box"]
             if not (0 <= x < x + a <= 1 and 0 <= y < y + b <= 1):
@@ -360,7 +395,7 @@ def _card(out, picture, box, opacity):
 
 
 def compose(base, boxes, frames, design, i, count, timeline=None):
-    """Moving pictures stay in sync. Reveals only change visibility, never playback."""
+    """Only active windows have pictures. Reveals never change playback."""
     if len(boxes) != len(frames):
         raise ValueError("Each layout window needs a decoded picture")
     out = base.copy()
@@ -370,6 +405,8 @@ def compose(base, boxes, frames, design, i, count, timeline=None):
         current = timeline[i]
     order = sorted(range(len(frames)), key=lambda index: (current[index].depth, index))
     for index in order:
+        if frames[index] is None:
+            continue
         visual = current[index]
         frame, (x, y, w, h) = frames[index], visual.box
         item = design["windows"][index] if design else {}
@@ -378,6 +415,12 @@ def compose(base, boxes, frames, design, i, count, timeline=None):
         # Time-map reveals use their own progression, while keyframed opacity
         # separately adjusts the resulting mask.
         mask = item.get("_mask")
+        if item.get("hold_outside"):
+            # Capture the first source frame even when this window fades in.
+            # Composite in source coordinates before moving or grading the window.
+            still = item.setdefault("_still", frame)
+            frame = Image.composite(frame, still, mask)
+            mask = None
         if mask is not None and "reveal" in item:
             opacity = round(255 * visual.opacity) if reveal else 0
         if not opacity:
