@@ -16,6 +16,7 @@ from pathlib import Path
 from PIL import Image
 
 from motion_layout import FACES
+from render_reuse import SDR_FILTER
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "templates/motion.html"
 
@@ -129,7 +130,8 @@ def encode(work, dest, size, rate, count):
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-n", "-framerate", str(rate),
                     "-i", "%06d.png", "-an", "-c:v", "prores_ks", "-profile:v", "4",
                     "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-colorspace", "bt709",
-                    "-vf", "scale=out_color_matrix=bt709", "render.mov"], cwd=work, env=env, check=True)
+                    "-color_trc", "bt709", "-color_primaries", "bt709",
+                    "-vf", SDR_FILTER, "render.mov"], cwd=work, env=env, check=True)
     raw = subprocess.check_output(["ffprobe", "-v", "error", "-count_packets", "-show_streams",
                                    "-of", "json", "render.mov"], cwd=work, env=env)
     streams = json.loads(raw)["streams"]

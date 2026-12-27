@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from common import project_file
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 from travel_materials import backdrop, stock
 
@@ -241,9 +242,9 @@ def read_design(path, trip, media):
     dependencies = [path]
 
     def local(p):
-        if not p.is_relative_to(trip) or p.is_relative_to(media) or not p.is_file():
+        if p.is_relative_to(media):
             raise ValueError("Design must stay inside the local project")
-        return p
+        return project_file(trip, p.relative_to(trip))
 
     def asset(name):
         if not isinstance(name, str) or Path(name).is_absolute():

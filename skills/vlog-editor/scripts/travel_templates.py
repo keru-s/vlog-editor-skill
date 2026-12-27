@@ -11,12 +11,16 @@ import tempfile
 from fractions import Fraction
 from pathlib import Path
 
+from common import project_file
 from overlay_paths import checked_output
 from PIL import Image, ImageOps
-from render_reuse import render_once
+from render_reuse import SDR_FILTER, render_once
 
 DURATIONS = {"album": 300, "nest": 180, "portal": 144, "journal": 192, "record": 180, "postcard": 180}
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
+# Decode prepared video, never a playlist that could fetch other material.
+INPUT_OPTIONS = ["-protocol_whitelist", "file", "-format_whitelist",
+                 "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"]
 
 
 def local_source(value, trip, media):
@@ -29,8 +33,8 @@ def local_source(value, trip, media):
         at = float(stamp)
         if not math.isfinite(at) or at < 0 or path.suffix.lower() not in VIDEO:
             raise ValueError("Use clip.mov@SECONDS for a video still")
-    path = path.resolve(strict=True)
-    if not path.is_file() or not path.is_relative_to(trip) or path.is_relative_to(media):
+    path = project_file(trip, path.absolute().relative_to(trip))
+    if path.is_relative_to(media):
         raise ValueError("Use only approved local images or excerpts inside the output project")
     return path, at
 
@@ -45,6 +49,7 @@ def read_asset(path, at, size):
             "error",
             "-ss",
             str(at or 0),
+            *INPUT_OPTIONS,
             "-i",
             str(path),
             "-frames:v",
@@ -78,6 +83,7 @@ def live_frames(path, size, count):
         "-v",
         "error",
         "-nostdin",
+        *INPUT_OPTIONS,
         "-i",
         str(path),
         "-vf",
@@ -137,10 +143,7 @@ def encode(dest, size, frames, sequence, preview):
         "pipe:0",
         "-an",
         "-vf",
-        (
-            "scale=out_color_matrix=bt709:out_range=tv,"
-            "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
-        ),
+        SDR_FILTER,
         "-colorspace",
         "bt709",
         "-color_trc",

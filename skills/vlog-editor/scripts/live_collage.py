@@ -13,11 +13,7 @@ from tempfile import TemporaryDirectory
 from overlay_paths import checked_output
 from PIL import Image
 from render_reuse import digest, render_once
-from travel_templates import VIDEO, encode, local_source
-
-# Accept actual local video containers, never manifests or network references.
-INPUT_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
-INPUT_OPTIONS = ["-protocol_whitelist", "file,pipe", "-format_whitelist", INPUT_FORMATS]
+from travel_templates import INPUT_OPTIONS, VIDEO, encode, local_source
 
 
 def probe(path):

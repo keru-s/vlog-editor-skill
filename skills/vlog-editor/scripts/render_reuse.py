@@ -8,6 +8,13 @@ from pathlib import Path
 
 from PIL import features
 
+# Apply to the generated RGB(A) frames, never to unconverted source footage.
+# ProRes reads colour tags from the frames themselves as well as the container.
+SDR_FILTER = (
+    "scale=out_color_matrix=bt709:out_range=tv,setsar=1,"
+    "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+)
+
 
 def digest(path):
     with path.open("rb") as handle:

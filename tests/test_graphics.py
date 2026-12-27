@@ -214,6 +214,18 @@ class Graphics(unittest.TestCase):
         self.cli("motion_graphics", "stripe", link / "layer.mov", "--reuse", fails=True)
         self.assertFalse(list(self.media.iterdir()))
 
+    def test_postcard_cannot_embed_an_original_under_a_project_alias(self):
+        original = self.media / "private.png"
+        Image.new("RGB", (320, 180), "teal").save(original)
+        stamp = self.p / "stamp.png"
+        stamp.hardlink_to(original)
+        front = self.p / "front.png"
+        Image.new("RGB", (320, 180), "white").save(front)
+        dest = self.p / "postcard.mov"
+        self.cli("travel_templates", "postcard", dest, front, stamp,
+                 "--title", "SEA", "--preview", fails=True)
+        self.assertFalse(dest.exists())
+
     @unittest.skipUnless(
         os.getenv("VLOG_TEST_LOCAL_MOTION") == "1",
         "requires offline Chromium or Chrome",

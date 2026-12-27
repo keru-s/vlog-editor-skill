@@ -16,7 +16,7 @@ import arc_lettering
 import letter_motion
 from overlay_paths import checked_output
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from render_reuse import render_once
+from render_reuse import SDR_FILTER, render_once
 from travel_materials import stock
 
 FONTS = Path(__file__).resolve().parents[1] / "assets/fonts"
@@ -429,7 +429,7 @@ def _encode(dest, args, size, kind, colors, n, label=None):
             "pipe:0",
             "-an",
             "-vf",
-            "scale=out_color_matrix=bt709",
+            SDR_FILTER,
             "-c:v",
             "prores_ks",
             "-profile:v",
@@ -439,6 +439,10 @@ def _encode(dest, args, size, kind, colors, n, label=None):
             "-alpha_bits",
             "16",
             "-colorspace",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_primaries",
             "bt709",
             str(out),
         ]
