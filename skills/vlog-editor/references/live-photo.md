@@ -102,6 +102,15 @@ vlog live_collage "$D/inset-check.mov" "$D/reaction.mov" --frames 120 --design "
 
 两秒画面中，0.4 秒 Live 在第 36 帧入画，第 60 帧露出完整静照。把这段的原声放在第 36 帧。需要随时改位置和取段时，也可以在 Editroom 把两者放到独立轨道。
 
+**接成片尾**。让合照里的物件带出一个动作。例如人物举着船票，旁边的小窗里船刚离岸。等小窗退出，用同一张 `photo.png` 作[明信片](travel-templates.md)正面。把开场风景短片 `opening.mp4` 的首帧印成背面的邮票。
+
+```sh
+vlog travel_templates postcard "$D/closing-check.mov" "$D/photo.png" "$D/opening.mp4@0" \
+  --title '南湾' --detail '10 / 18' --frames 252 --preview --reuse
+```
+
+把 `closing-check.mov` 接在 `inset-check.mov` 之后。两侧用相同的裁切和画幅，逐帧看人物有没有跳位。若停留太久，缩短两段之间重复的静照，给卡背留足阅读时间。时间线为 30 fps 时，小窗从第 18 帧开始，原声仍在 0.6 秒入场。
+
 ## 局部动态照片
 
 想让湖面在一张照片里继续起风，选机位固定、岸线稳定的短片。先看首帧是否值得停留，再看整段有没有人、船或倒影穿过动静交界。按转正后完整视频画幅做一张不透明灰度 PNG。白色保留实拍动作，黑色保留同一段的第一帧，边缘用少量灰色羽化。

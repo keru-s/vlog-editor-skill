@@ -45,7 +45,15 @@ vlog media_library search --project "$P" --event "离岸"
 
 ## 检索与修订
 
-空格或逗号分词，同一组要求证据在时间上有交集。重复 --query 搜不同组，--event 查同一事件，--offset 接 next_offset。查无结果也要看缺口。lookup 可用编号或准确相对路径，核对状态、反馈与实际剪点。证据失效或命中排除时仅在允许范围补查。
+想剪出[第二次挥手](shot-sequences.md#从一个瞬间向外找)里的不舍，分别找动作、能看出距离的景物和当时的声音。用库里已有的准确事件名。
+
+```sh
+vlog media_library search --project "$P" --event "离岸" --query "挥手" --query "岸线" --query "汽笛" --brief
+```
+
+重复 `--query` 分组找，`via` 标明命中组。同组用空格或逗号分词，要求证据区间有交集。`--query "挥手 汽笛"` 会漏掉先挥手、后鸣笛的两段独立记录。即便区间重合也要回听回看，不能据此认定谁在回应谁。
+
+用 `--offset` 接 `next_offset`，查无结果也看缺口。用 lookup 按编号或准确相对路径核对状态、反馈与实际剪点。证据失效或命中排除时仅在允许范围补查。
 
 - add 按路径、指纹、区间和通道更新。重放相同证据保留补标，改正文会整条替换，先读取原记录。冲突批次回滚。
 - enrich 用 --observations 传同一身份和 lookup 返回的 channel，仅补 people（present、absent、unknown）、subject、shot_scale、lens、sharpness 或成对的 highlight（high、normal、weak）与 reason。照片不填秒数。可用 search --highlight high。

@@ -16,7 +16,14 @@ Agent 负责看、听、选片和设计剪法。脚本保存素材身份、时�
 
 [旅行邮册的 27 处逐镜设计与乐句换景](skills/vlog-editor/references/postcards.md) · [看动态样片](docs/graphics.mp4) · [花字与透明层](skills/vlog-editor/references/graphics.md) · [按实物选转场](skills/vlog-editor/references/scene-bridges.md) · [旅行模板](skills/vlog-editor/references/travel-templates.md) · [Live 拼图](skills/vlog-editor/references/live-photo.md) · [路线与票根](skills/vlog-editor/references/hyperframes.md)
 
-图和视频用合成插画演示工具，多个效果连续展示。剪实拍时根据内容选用，按原片光色调整，保留原声和独立图层。套用前先看同一剪点的直切。
+图和视频用合成插画演示工具。剪实拍时按原片光色调整，保留原声和独立图层。套用前先看同一剪点的直切。
+
+还可以这样试。
+
+- 两段车窗外的树都向左掠过，试[顺着运动甩镜](skills/vlog-editor/references/scene-bridges.md#顺着运动或纸边换景)。照片和票根换页时可以撕开纸边。
+- 给 0.5 秒的短 Live 在两秒拼图里[单独定入点](skills/vlog-editor/references/live-photo.md#试排和定制)，或让照片里的湖水继续动。
+- 同伴连喊两次“快看”，在[第二句下划一笔](skills/vlog-editor/references/hyperframes.md#手绘线和原声强调)。已有 HyperFrames 的团队可以接收独立动画源包。
+- 选一张合照，让照片一角的短片动起来，再[翻成双面明信片](skills/vlog-editor/references/live-photo.md#一张静照和一段短-live)。卡背印地名、日期，开场的风景变成邮票。
 
 ## 安装
 
@@ -40,7 +47,7 @@ ffmpeg -version
 ffprobe -version
 ```
 
-默认 Python 依赖只有 PyYAML，用于读取和创建 PROJECT.md。两款中文字体随包附带。渲染时按[工作区命令](skills/vlog-editor/references/setup.md#包装按需安装)选装 graphics 或 browser。仅网页动画与地点角标需要本机 Chrome 或 Chromium。无需下载模型。素材理解取决于当前 Agent 实际能获取的音画。未获准外传时留在本机，无法查看或听取的部分列为缺口。
+默认 Python 依赖只有 PyYAML，用于读取和创建 PROJECT.md。两款中文字体随包附带。按[工作区命令](skills/vlog-editor/references/setup.md#包装按需安装)取帧时只增装 Pillow，渲染时选装 graphics 或 browser。仅网页动画与地点角标需要本机 Chrome 或 Chromium。无需下载模型。素材理解取决于当前 Agent 实际能获取的音画。未获准外传时留在本机，无法查看或听取的部分列为缺口。
 
 ## 第一次剪片
 
@@ -57,7 +64,7 @@ ffprobe -version
 
 ## 开发
 
-公共运行文件在 `skills/vlog-editor/`，开发测试和[验证说明](docs/validation.md)留在仓库根目录。用合成素材运行以下命令，无需个人工作区、真实旅行或正在运行的编辑器。
+公共运行文件在 `skills/vlog-editor/`，开发测试、[验证说明](docs/validation.md)和[OpenMontage、HyperFrames 参考取舍](docs/creative-sources.md)放在安装目录外。用合成素材运行以下命令，无需个人工作区、真实旅行或正在运行的编辑器。
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv-vlog-editor"
