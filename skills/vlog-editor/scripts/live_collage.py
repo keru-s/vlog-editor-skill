@@ -34,7 +34,8 @@ def probe(path):
     )["streams"]
 
 
-def inspect_source(path, trip, count):
+def inspect_source(path, trip, count=None):
+    """Inspect display geometry. Only a timed render needs a full source receipt."""
     name = path.relative_to(trip).as_posix()
     streams = [
         stream
@@ -61,7 +62,10 @@ def inspect_source(path, trip, count):
         in ("dvh1", "dvhe", "dva1", "dvav")
     ):
         raise ValueError(f"Prepare explicitly tagged Rec.709 SDR before using {name}")
-    if video.get("sample_aspect_ratio") != "1:1":
+    # Some exports omit SAR. A read-only thumbnail can show the stored
+    # pixels with a warning. Never silently stretch a rendering input.
+    sar = video.get("sample_aspect_ratio")
+    if sar != "1:1" and (count is not None or sar not in (None, "N/A")):
         raise ValueError(f"Prepare square pixels before using {name}")
     rotation = next(
         (
@@ -79,22 +83,22 @@ def inspect_source(path, trip, count):
         size = size[::-1]
     if video.get("nb_frames") in ("0", "1", 0, 1):
         raise ValueError(f"Use moving video in {name}")
-    if video.get("duration_ts") not in (None, "N/A"):
-        duration = int(video["duration_ts"]) * Fraction(video["time_base"])
-        if duration < Fraction(count, 60):
-            raise ValueError(f"Video too short for {count} frames at 60 fps: {name}")
-    return {
+    info = {
         "path": name,
-        "sha256": digest(path),
         "size": size,
         "rotation": int(angle),
         "stream_index": video["index"],
         "stream_start_seconds": video.get("start_time"),
         "source_fps": video["avg_frame_rate"],
         "source_color_range": video["color_range"],
-        "elapsed_start_seconds": 0,
-        "elapsed_end_seconds": count / 60,
     }
+    if count is None:
+        return dict(info, assumed_square_pixels=sar != "1:1")
+    if video.get("duration_ts") not in (None, "N/A"):
+        duration = int(video["duration_ts"]) * Fraction(video["time_base"])
+        if duration < Fraction(count, 60):
+            raise ValueError(f"Video too short for {count} frames at 60 fps: {name}")
+    return dict(info, sha256=digest(path), elapsed_start_seconds=0, elapsed_end_seconds=count / 60)
 
 
 @contextmanager

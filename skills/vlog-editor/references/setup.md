@@ -13,6 +13,7 @@ vlog() {
   extras=()
   case "$script" in
     motion_graphics|travel_templates|live_collage|scene_bridge|match_move) extras=(--extra graphics) ;;
+    frame_strip) extras=(--extra frames) ;;
     motion_overlay|place_overlay) extras=(--extra browser) ;;
   esac
   shift
@@ -29,9 +30,9 @@ vlog media_library --help
 
 ## 包装按需安装
 
-上面的函数按脚本选择依赖。花字、旅行模板、场景转场和拼图用 graphics（Pillow、NumPy、SciPy）。路线、票根、随动文字与地点角标用 browser（Pillow、Playwright），实渲染还需本机已有的 Chrome 或 Playwright Chromium，离线使用临时配置。没有浏览器也能用 `motion_overlay --plan` 检查排版，或选择原生标题轨。两款 [OFL 字体](../THIRD_PARTY_NOTICES.md) 已附带，无需系统安装。
+上面的函数按脚本选择依赖。单独取帧用 frames（Pillow）。花字、旅行模板、场景转场和拼图用 graphics（Pillow、NumPy、SciPy）。路线、手绘标记、原声强调、票根、随动文字与地点角标用 browser（Pillow、Playwright），实渲染还需本机已有的 Chrome 或 Playwright Chromium，离线使用临时配置。没有浏览器也能用 `motion_overlay --plan` 检查排版，或选择原生标题轨。两款 [OFL 字体](../THIRD_PARTY_NOTICES.md) 已附带，无需系统安装。
 
-首次使用对应命令时 uv 获取相应包。离线前需要预装两组时用 `uv sync --project "$VLOG_SKILL" --frozen --python 3.12 --all-extras`。随后单独执行不带选项的 uv sync 会移除额外依赖。仅检查环境时不要为测试而下载。
+首次使用对应命令时 uv 获取相应包。离线前需要预装所有可选依赖时用 `uv sync --project "$VLOG_SKILL" --frozen --python 3.12 --all-extras`。随后单独执行不带选项的 uv sync 会移除额外依赖。仅检查环境时不要为测试而下载。
 
 ## 新项目
 

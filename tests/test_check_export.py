@@ -68,6 +68,31 @@ class CheckExportTests(unittest.TestCase):
         self.assertTrue({"size", "avg_frame_rate", "nb_read_packets", "audio", "video_duration_s"}
                         <= {e["field"] for e in failure["errors"]})
 
+    def test_expected_sound_checks_only_the_requested_picture_windows(self):
+        # Opposite channels would cancel in mono. A quiet ending must still count.
+        signal = r"if(lt(t\,0.3)\,0.2\,if(lt(t\,0.7)\,0\,0.001))"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=s=96x64:r=30000/1001:d=1.001", "-f", "lavfi", "-i",
+                        f"aevalsrc={signal}|-1*{signal}:s=48000:d=1.001",
+                        "-c:a", "pcm_s16le", "-c:v", "mpeg4", self.clip.with_suffix(".mov")], check=True)
+        out = self.run_check(True, "--audible", "0", "8", "--audible", "22", "30", path="edit/demo.mov")
+        loud, quiet = out["audio_windows"]
+        self.assertAlmostEqual(quiet["rms_dbfs"] - loud["rms_dbfs"], -46, delta=0.2)
+        muted = self.run_check(False, "--decode", "--audible", "11", "18", path="edit/demo.mov")
+        self.assertEqual(muted["errors"][0]["frames"], [11, 18])
+
+    def test_multiple_soundtracks_require_an_explicit_mix(self):
+        self.render(None)
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", self.clip,
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:d=1.001",
+                        "-f", "lavfi", "-i", "sine=r=48000:d=1.001",
+                        "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "copy",
+                        "-c:a", "aac", self.root / "mix.mp4"], check=True)
+        cue = ["--audible", "3", "20"]
+        self.run_check(False, *cue, path="mix.mp4")
+        self.run_check(False, *cue, "--audio-index", "1", path="mix.mp4")
+        self.run_check(True, *cue, "--audio-index", "2", path="mix.mp4")
+
     def test_audio_too_short_and_delayed(self):
         self.render("0.4", offset="0.25")
         result = self.run_check(False, "--decode")

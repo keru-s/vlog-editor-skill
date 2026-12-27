@@ -189,6 +189,8 @@ class Graphics(unittest.TestCase):
         )
         self.cli("motion_graphics", *args, ".24")
         self.cli("motion_graphics", *args, ".18", fails=True)
+        self.cli("frame_strip", "--project", self.p, dest.name, "--frames", "0", "7", "13",
+                 "--out", "title.png")
         data = subprocess.check_output(
             [
                 "ffmpeg",
