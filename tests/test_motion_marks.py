@@ -73,6 +73,20 @@ class SeekableMarks(unittest.TestCase):
         self.assertAlmostEqual(b[0] - a[0], SIZE[0] * 0.45, delta=2)
         self.assertAlmostEqual(b[1], a[1], delta=2)
 
+    def test_foreground_covers_the_title_and_shadow_even_when_seeking_back(self):
+        self.load({
+            "kind": "reveal", "text": "南湾", "rise": 0, "center": [0.5, 0.5],
+            "edge": [[0.25, 1, 1], [0.75, 0, 0]],
+        })
+        visible = self.frame(6)
+        covered = self.frame(14)
+        self.assertIsNotNone(covered.getbbox())
+        cutoff = round(SIZE[1] * (0.75 - 14 / 29) / 0.5)
+        self.assertLessEqual(covered.getbbox()[3], cutoff + 1)
+        self.assertGreater(visible.getbbox()[3], cutoff)
+        self.assertIsNone(self.frame(23).getbbox())
+        self.assertEqual(visible, self.frame(6))
+
     def test_emphasis_on_second_occurrence_does_not_move_the_sentence(self):
         self.load({"kind": "quote", "text": "走，走", "marks": [[2, 3, 10, 17]]})
         before, marked, after = (self.frame(i) for i in (9, 10, 17))

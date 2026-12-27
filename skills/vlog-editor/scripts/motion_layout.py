@@ -14,6 +14,7 @@ FACES = {"brush": FONTS / "zhimangxing/ZhiMangXing-Regular.ttf",
 COLORS = {"paper": "#FFF9E6", "ink": "#082F45", "accent": "#FF6842", "line": "#FFD659"}
 FIELDS = {
     "route": {"from", "to", "points", "labels", "marker", "travel", "shape"},
+    "reveal": {"text", "center", "edge", "rise", "detail"},
     "title": {"text", "detail", "center"},
     "ticket": {"text", "detail", "center"},
     "callout": {"text", "center", "target"},
@@ -118,7 +119,7 @@ def layout(design, size, frames):
     colors = {key: design.get(key, value) for key, value in COLORS.items()}
     if not all(isinstance(v, str) and re.fullmatch("#[0-9a-fA-F]{6}", v) for v in colors.values()):
         raise ValueError("Use #RRGGBB colors")
-    face = design.get("font", "brush" if kind == "title" else "round")
+    face = design.get("font", "brush" if kind in ("title", "reveal") else "round")
     if face not in tuple(FACES):
         raise ValueError("Use font brush or round")
     if kind == "ink":
@@ -235,13 +236,29 @@ def layout(design, size, frames):
         maximum = width * .84 - (186 * scale if kind == "ticket" else 0)
         if maximum <= 0:
             raise ValueError("Ticket stub exceeds the canvas")
-        px = {"title": 160, "ticket": 83, "callout": 76, "quote": 74}[kind]
+        px = {"title": 160, "reveal": 140, "ticket": 83, "callout": 76, "quote": 74}[kind]
         text = plan["text"] = label("text", px, maximum)
         w, h = text["w"], text["h"]
         if "detail" in design:
             detail = plan["detail"] = label("detail", 51 if kind == "title" else 44, maximum)
             w, h = max(w, detail["w"]), h + detail["h"] + 14 * scale
-        if kind == "ticket":
+        if kind == "reveal":
+            edge = plan["edge"] = design.get("edge")
+            if not isinstance(edge, list) or not edge:
+                raise ValueError("Supply edge keyframes [time, left height, ..., right height]")
+            previous = -1
+            for row in edge:
+                if (not isinstance(row, list) or len(row) < 3 or len(row) != len(edge[0])
+                        or not all(map(unit, row)) or row[0] <= previous):
+                    raise ValueError("Use increasing times and equal counts of normalized edge samples")
+                previous = row[0]
+                cues.append(previous)
+            rise = design.get("rise")
+            if "rise" in design and not unit(rise):
+                raise ValueError("Use rise in [0,1]")
+            plan["rise"] = (rise * height if rise is not None else
+                            max(0, max(edge[0][1:]) * height - center[1] + h / 2))
+        elif kind == "ticket":
             w, h = w + 186 * scale, max(188 * scale, h + 56 * scale)
         elif kind == "callout":
             w, h = w + 54 * scale, h + 16 * scale

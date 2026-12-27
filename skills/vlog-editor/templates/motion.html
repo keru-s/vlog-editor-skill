@@ -42,7 +42,7 @@ canvas { display: block; }
     c.save();
     c.font = type.px + "px Travel"; c.fillStyle = color; c.textAlign = "center";
     if (shadow) {
-      c.shadowColor = ink; c.shadowBlur = ratio * type.px * .13;
+      c.shadowColor = p.kind === "reveal" ? ink+"80" : ink; c.shadowBlur = ratio * type.px * .13;
       c.shadowOffsetY = ratio * type.px * .045;
     }
     type.lines.forEach((str, i) => {
@@ -78,6 +78,16 @@ canvas { display: block; }
       }
     }, -.02*(1-enter), .96+.04*enter);
   }
+  function reveal(t) {
+    const edge = sample(p.edge, t);
+    c.beginPath(); c.moveTo(0, 0);
+    edge.forEach((y, i) => c.lineTo(i * p.width / (edge.length - 1), y * p.height));
+    c.lineTo(p.width, 0); c.closePath(); c.clip();
+    const [x, y] = p.center, progress = t / p.hold[0];
+    const lift = delay => p.rise * (1 - smooth(part(progress, delay, 1)));
+    letters(p.text, x, y + (p.text.h - p.h) / 2 + lift(0), paper, true);
+    if (p.detail) letters(p.detail, x, y + (p.h - p.detail.h) / 2 + lift(.2), paper, true);
+  }
   function ticket(enter) {
     const w = p.w, h = p.h, seam = w/2 - 122*s;
     local([p.center[0],p.center[1]+(1-enter)*h*.45], () => {
@@ -106,8 +116,7 @@ canvas { display: block; }
       }, -.16 - .36*(1-enter),s);
     }, -.16*(1-enter));
   }
-  function target(t) {
-    const samples = p.target;
+  function sample(samples, t) {
     let at = samples[0].slice(1);
     for (let i=1; i<samples.length; i++) {
       const a = samples[i-1], b = samples[i];
@@ -117,7 +126,7 @@ canvas { display: block; }
     return at;
   }
   function callout(t, enter) {
-    const at = target(t);
+    const at = sample(p.target, t);
     const arm = [at, mix(at,p.center,enter)];
     stroke(arm, ink+"AA", 9*s); stroke(arm, paper, 4*s);
     ring(at, t/p.hold[0]);
@@ -147,7 +156,7 @@ canvas { display: block; }
   // so holding a completed stroke cannot make its edges crawl.
   function pencil(t) {
     if (p.target) {
-      const [x,y] = target(t);
+      const [x,y] = sample(p.target, t);
       c.translate(x-p.target[0][1],y-p.target[0][2]);
     }
     const arrow = p.shape === "arrow";
@@ -244,6 +253,7 @@ canvas { display: block; }
     c.save(); c.globalAlpha = enter * smooth(part(1-t,0,1-p.hold[1]));
     c.lineCap = "round"; c.lineJoin = "round";
     if (p.kind === "route") route(t);
+    if (p.kind === "reveal") reveal(t);
     if (p.kind === "title") title(enter);
     if (p.kind === "ticket") ticket(enter);
     if (p.kind === "callout") callout(t,enter);
