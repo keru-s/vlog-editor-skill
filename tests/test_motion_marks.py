@@ -73,6 +73,15 @@ class SeekableMarks(unittest.TestCase):
         self.assertAlmostEqual(b[0] - a[0], SIZE[0] * 0.45, delta=2)
         self.assertAlmostEqual(b[1], a[1], delta=2)
 
+    def test_trace_clears_the_path_behind_it(self):
+        self.load({
+            "kind": "ink", "shape": "trace", "points": [[0.1, 0.5], [0.9, 0.5]],
+        })
+        early = self.frame(7)
+        late = self.frame(22)
+        self.assertLess(early.getbbox()[2], late.getbbox()[0])
+        self.assertEqual(early, self.frame(7))
+
     def test_foreground_covers_the_title_and_shadow_even_when_seeking_back(self):
         self.load({
             "kind": "reveal", "text": "南湾", "rise": 0, "center": [0.5, 0.5],

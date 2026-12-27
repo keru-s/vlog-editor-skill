@@ -159,15 +159,33 @@ canvas { display: block; }
       const [x,y] = sample(p.target, t);
       c.translate(x-p.target[0][1],y-p.target[0][2]);
     }
+    if (p.shape === "rays") {
+      const [[left,top],[right,bottom]] = p.points;
+      const start = smooth(part(t,p.hold[1],1));
+      for (const side of [-1, 0, 1]) {
+        const end = arrive(part(t/p.hold[0], Math.abs(side)*.22, 1));
+        if (end <= start) continue;
+        const at = u => [(left+right)/2 + side*(right-left)*(.23+.27*u),
+                         bottom - (bottom-top)*u*(side ? .72 : 1)];
+        stroke([at(start),at(end)],line,7*s);
+      }
+      return;
+    }
     const arrow = p.shape === "arrow";
     const progress = smooth(part(t,0,p.hold[0]));
-    const end = Math.min(1, progress/(arrow ? .79 : 1));
+    // Move a short window along the path, clearing the far end on the last frame.
+    const trace = p.shape === "trace", span = .24;
+    const head = (1+span)*t;
+    const start = trace ? clamp(head-span) : 0;
+    const end = trace ? clamp(head) : Math.min(1, progress/(arrow ? .79 : 1));
     const steps = Math.max(32,Math.ceil(length/3));
-    let a = point(0);
-    for (let i=1; i<=Math.ceil(steps*end); i++) {
+    let a = point(start*length);
+    for (let i=Math.floor(steps*start)+1; i<=Math.ceil(steps*end); i++) {
       const u = Math.min(end,i/steps), b = point(u*length);
-      const pressure = .32 + .61*Math.sin(Math.PI*u) + .07*Math.sin(13*u);
-      stroke([a,b],line,8*s*pressure); a=b;
+      const pressure = trace ? Math.sin(Math.PI*(head-u)/span)
+                             : .32 + .61*Math.sin(Math.PI*u) + .07*Math.sin(13*u);
+      if (pressure > 0) stroke([a,b],line,8*s*pressure);
+      a=b;
     }
     if (arrow && progress > .79) {
       const b=point(length), a=point(length-Math.min(20*s,length*.2));

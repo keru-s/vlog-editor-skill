@@ -90,13 +90,15 @@ def pencil_path(points, shape):
     """A circle uses two measured corners. The tail runs a little past the start."""
     if len(points) < 2 or any(a == b for a, b in itertools.pairwise(points)):
         raise ValueError("Mark at least two points with no consecutive repeats")
-    if shape in ("line", "arrow"):
+    if shape in ("line", "arrow", "trace"):
         return points
-    if shape != "circle" or len(points) != 2:
-        raise ValueError("Use line, arrow or two opposite corners for circle")
+    if shape not in ("circle", "rays") or len(points) != 2:
+        raise ValueError("Use line, arrow, trace or two opposite corners for circle or rays")
     (x, y), (r, b) = points
     if x >= r or y >= b:
-        raise ValueError("Mark top left and bottom right for circle")
+        raise ValueError("Mark top left and bottom right for circle or rays")
+    if shape == "rays":
+        return points
     loop = []
     for i in range(97):
         a = -1.18 - math.tau * 1.075 * i / 96
@@ -180,8 +182,8 @@ def layout(design, size, frames):
             raise ValueError("Supply points for ink")
         shape = plan["shape"] = design.get("shape", "line")
         curve = design.get("curve", False)
-        if type(curve) is not bool or (curve and shape == "circle"):
-            raise ValueError("curve is a boolean for a line or arrow")
+        if type(curve) is not bool or (curve and shape not in ("line", "arrow", "trace")):
+            raise ValueError("curve is a boolean for a line, arrow or trace")
         path = [xy(p) for p in points]
         if curve:
             path = schematic(path)
