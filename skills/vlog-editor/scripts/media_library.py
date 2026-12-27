@@ -245,6 +245,7 @@ def status(db, root, drops, limit, offset):
     tracks = dict.fromkeys(stats["video"], 0)
     queue, blocked = [], []
     gap_count = 0
+    event_index = {"observations": 0, "with_events": 0, "paths": 0, "paths_with_events": 0}
     missing = {"frames": 0.0, "audio": 0.0}
     jobs = 0
     for src in db.execute("SELECT * FROM sources ORDER BY rel"):
@@ -261,6 +262,14 @@ def status(db, root, drops, limit, offset):
             count["excluded"] += 1
             continue
         rows = [row for _, _, row, _ in active(db, src, spans)]
+        # Count explicit labels before pagination. An adjacent Live track may
+        # inherit a search hit, but not the underlying observation.
+        if rows:
+            tagged = sum(bool(row.get("events")) for row in rows)
+            event_index["observations"] += len(rows)
+            event_index["with_events"] += tagged
+            event_index["paths"] += 1
+            event_index["paths_with_events"] += int(tagged > 0)
         before = jobs
         gaps = list(pending(src, spans, rows))
         for gap in gaps:
@@ -276,7 +285,7 @@ def status(db, root, drops, limit, offset):
             jobs += 1
         count["described" if jobs == before else "pending"] += 1
     report = json.loads(db.execute("SELECT report FROM scan").fetchone()[0])
-    return {"sources": stats, "embedded_videos": tracks, "pending_windows": jobs,
+    return {"sources": stats, "embedded_videos": tracks, "pending_windows": jobs, "event_index": event_index,
             "exact_gap_count": gap_count, "missing_seconds": missing, "blocked": blocked, "next": queue,
             "last_scan": report, "coverage": "sampled_visual_and_reported_audio_ranges"}
 

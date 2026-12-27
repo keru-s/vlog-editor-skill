@@ -75,6 +75,8 @@ class EmbeddedLibraryTest(unittest.TestCase):
         self.assertNotEqual(self.still["source_fingerprint"], self.video["source_fingerprint"])
         self.add(self.still, self.video, self.sound)
         status = self.call("status")
+        self.assertEqual(status["event_index"], {
+            "observations": 3, "with_events": 1, "paths": 2, "paths_with_events": 1})
         self.assertEqual(status["sources"]["photo"]["described"], 1)
         self.assertEqual(status["embedded_videos"]["pending"], 1)
         job, = status["next"]

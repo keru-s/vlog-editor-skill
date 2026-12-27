@@ -73,6 +73,25 @@ class LibraryTest(unittest.TestCase):
         self.mock.assert_not_called()
         self.assertEqual(self.call("status")["next"][0]["start"], 4)
 
+    def test_event_index_counts_only_active_observations_and_paths(self):
+        def counts():
+            return self.call("status", limit=1)["event_index"]
+
+        empty = {"observations": 0, "with_events": 0, "paths": 0, "paths_with_events": 0}
+        self.assertEqual(counts(), empty)
+        self.add({**self.p, "events": []}, {**self.v, "events": ["shore", "water"]}, self.a)
+        self.assertEqual(counts(), {"observations": 3, "with_events": 1, "paths": 2, "paths_with_events": 1})
+        self.assertEqual(len(self.call("search", event="water")["matches"]), 1)
+        self.assertEqual(len(self.call("search", query="海滩")["matches"]), 2)
+        self.add({**self.a, "events": ["water"]})
+        self.assertEqual(counts(), {"observations": 3, "with_events": 2, "paths": 2, "paths_with_events": 1})
+        write_jsonl(self.project / "analysis/decisions/reject.jsonl", [
+            {"relative_path": self.video.name, "start": 3.99, "end": 4.01, "status": "drop"}])
+        self.assertEqual(counts(), {"observations": 1, "with_events": 0, "paths": 1, "paths_with_events": 0})
+        self.assertFalse(self.call("search", event="water")["matches"])
+        self.photo.write_bytes(b"changed photo")
+        self.assertEqual(counts(), empty)
+
     def test_alternatives_interleave_deduplicate_and_page_by_evidence(self):
         self.add(self.v, self.a, self.p)
         queries = ["海滩", "笑声", "踩水", "海滩"]
