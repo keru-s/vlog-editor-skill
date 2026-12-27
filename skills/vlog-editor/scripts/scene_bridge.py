@@ -11,6 +11,7 @@ import bridge_light
 import bridge_paper
 import bridge_portal
 import bridge_postcard
+import bridge_seam
 import bridge_surface
 import live_collage
 from live_collage import decoder, inspect_source, read_frame
@@ -27,6 +28,7 @@ ENGINES = {
         bridge_portal,
         bridge_surface,
         bridge_light,
+        bridge_seam,
     )
     for name in module.KINDS
 }
@@ -181,7 +183,7 @@ def travel_card(size, params, card):
     return render
 
 
-def build(kind, size, params, mask=None, card=None):
+def build(kind, size, params, mask=None, card=None, *, window=(12, 12)):
     if kind not in KINDS or not isinstance(params, dict):
         raise ValueError("Choose a known effect and an object of parameters")
     if params.get("style") == "postcard":
@@ -200,6 +202,8 @@ def build(kind, size, params, mask=None, card=None):
         return bridge_surface.build(kind, size, params, mask, card)
     if card is not None:
         raise ValueError("Supply card only for flight or a stamp landing")
+    if kind in bridge_seam.KINDS:
+        return bridge_seam.build(kind, size, params, mask, window)
     if kind == "crest":
         rise = bridge_contour.build("skyline", size, params, mask)
 
@@ -310,7 +314,7 @@ def run(args, projects=None):
                 raise ValueError("Use PNG artwork")
             images[key], _ = load_image(image, size, args.preview, key == "mask")
             dependencies.append(image)
-    render = build(kind, size, spec.get("params", {}), **images)
+    render = build(kind, size, spec.get("params", {}), window=(before, after), **images)
     paths = [local(p) for p in args.inputs]
     infos, stills = [], []
     for i, path in enumerate(paths):
@@ -361,7 +365,7 @@ def run(args, projects=None):
             Path(module.__file__)
             for module in (bridge_postcard, bridge_contour, bridge_portal)
         )
-    elif engine in (bridge_surface, bridge_light):
+    elif engine in (bridge_surface, bridge_light, bridge_seam):
         files.append(Path(bridge_contour.__file__))
     if args.reuse:
         reused = render_once(dest, settings, files, produce)

@@ -15,7 +15,7 @@ from overlay_paths import checked_output
 from PIL import Image, ImageOps
 from render_reuse import render_once
 
-DURATIONS = {"album": 300, "nest": 180, "portal": 144, "journal": 192, "record": 180}
+DURATIONS = {"album": 300, "nest": 180, "portal": 144, "journal": 192, "record": 180, "postcard": 180}
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 
 
@@ -183,6 +183,9 @@ def run(args):
         raise ValueError("Supply --title with the place or date for the portal")
     if args.title and (not args.title.isprintable() or len(args.title) > 32):
         raise ValueError("Use a short single-line title")
+    detail = getattr(args, "detail", "")
+    if detail and (args.kind != "postcard" or not detail.isprintable() or len(detail) > 32):
+        raise ValueError("Use a short single-line --detail only with postcard")
     size = (1280, 720) if args.preview else (3840, 2160)
     if args.vertical:
         size = size[::-1]
@@ -211,6 +214,9 @@ def run(args):
 
     def frames():
         photos = [read_asset(p, at, size) for p, at in sources]
+        if args.kind == "postcard":
+            yield from renderer.frames(photos, size, n, args.title, detail)
+            return
         if args.kind == "portal":
             for i, im in enumerate(photos):
                 photos[i] = ImageOps.fit(im, size, method=Image.Resampling.LANCZOS)
@@ -241,6 +247,10 @@ def run(args):
         if args.kind == "portal":
             files.extend(p for p in renderer.font_paths(args.title) if p.is_file())
         settings = [args.kind, size, n, args.title, [at for _, at in sources]]
+        if args.kind == "postcard":
+            settings.append(detail)
+            files.extend(p for p in renderer.font_paths() if p.is_absolute() and p.is_file())
+            files.extend(Path(__file__).with_name(p) for p in ("bridge_surface.py", "bridge_contour.py"))
         reused = render_once(dest, settings, files + [p for p, _ in sources], produce)
     else:
         produce()
@@ -253,6 +263,7 @@ def run(args):
         "frames": n,
         "duration": n / 60,
         "title": args.title,
+        **({"detail": detail} if args.kind == "postcard" else {}),
         "audio": False,
         "live_in_frame": first if live else None,
         "inputs": [{"path": p.relative_to(trip).as_posix(), "still_at": at} for p, at in sources],
@@ -269,6 +280,7 @@ if __name__ == "__main__":
         help="2–6 images or video stills clip.mp4@SECONDS. Portal supports a final moving clip.",
     )
     parser.add_argument("--title", default="")
+    parser.add_argument("--detail", default="", help="Optional postcard date or second line")
     parser.add_argument("--frames", type=int, help="Duration in frames on a 60 fps timeline")
     parser.add_argument(
         "--preview", action="store_true", help="720p60 H.264 quick check instead of UHD60 ProRes 422 HQ"

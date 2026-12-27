@@ -6,7 +6,7 @@ import numpy as np
 from bridge_contour import number, pair, smooth
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
-KINDS = frozenset({"focus_land", "surface_pullback"})
+KINDS = frozenset({"focus_land", "surface_pullback", "flip"})
 FRAME = np.array([[0.0, 0.0], [1, 0], [1, 1], [0, 1]])
 
 
@@ -118,9 +118,58 @@ def _stamp(image, pose, approach, artwork):
     return paper
 
 
+def _flip(size, params):
+    """Turn one postcard about its vertical axis. Each printed face reads forwards."""
+    if set(params) - {"direction", "scale"} or params.get("direction", "left") not in (
+        "left",
+        "right",
+    ):
+        raise ValueError("Choose left or right and an optional card scale")
+    sign = 1 if params.get("direction") == "right" else -1
+    scale = number(params.get("scale", 0.72), "scale", 0.4, 0.8)
+    w, h = size
+
+    def render(a, b, t):
+        if t <= 0 or t >= 1:
+            return a if t <= 0 else b
+        lift = smooth(min(t, 1 - t) / 0.28)
+        turn = smooth((t - 0.26) / 0.48)
+        # Switch texture at the edge-on frame. Depth changes sign across
+        # the horizontal axis of the card, so the far edge stays smaller.
+        theta = math.pi * (turn if turn < 0.5 else turn - 1) * sign
+        depth = math.sin(theta)
+        span = 1 - (1 - scale) * lift
+        edge = max(0.004, math.cos(theta))
+        corners = []
+        for x, y in FRAME - 0.5:
+            k = span / (1 + 0.4 * x * depth)
+            corners.append([float(0.5 + x * k * edge), float(0.5 + y * k)])
+
+        face = a if turn < 0.5 else b
+        rim = round(0.016 * min(size) * lift)
+        if rim:
+            face = ImageOps.expand(
+                ImageOps.fit(
+                    face, (w - 2 * rim, h - 2 * rim), Image.Resampling.LANCZOS
+                ),
+                rim,
+                "#fff9ed",
+            )
+        if depth:
+            # A progressively shaded surface collapses to a paper-thin edge.
+            face = Image.blend(face, Image.new("RGB", size, "#372f27"), 0.36 * depth**2)
+        base = Image.blend(a, b, smooth((t - 0.18) / 0.64))
+        base = base.filter(ImageFilter.GaussianBlur(0.042 * min(size)))
+        return _lay(base, face, _plane(corners), 1, (0.009, 0.034), lift)
+
+    return render
+
+
 def build(kind, size, params, mask, artwork=None):
     if kind not in KINDS or mask is not None:
         raise ValueError("Choose a surface transition with quad and no mask")
+    if kind == "flip":
+        return _flip(size, params)
     allowed = {"quad", "shadow", "stamp"} if kind == "focus_land" else {"quad"}
     if not isinstance(params, dict) or set(params) - allowed:
         raise ValueError(f"Unsupported params for {kind}")

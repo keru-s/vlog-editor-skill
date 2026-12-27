@@ -159,7 +159,7 @@ class Graphics(unittest.TestCase):
         a, b = self.p / "a.jpg", self.p / "b.jpg"
         Image.new("RGB", (1280, 720), "teal").save(a)
         Image.new("RGB", (1280, 720), "orange").save(b)
-        for kind in ("portal", "journal", "record", "nest", "album"):
+        for kind in ("portal", "journal", "record", "nest", "album", "postcard"):
             with self.subTest(kind=kind):
                 dest = self.p / f"{kind}.mov"
                 self.cli(
