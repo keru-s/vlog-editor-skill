@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <title>旅行图层</title>
 <style>
-@font-face { font-family: Travel; src: url("face.ttf") format("truetype"); }
+{{font_rule}}
 html, body { margin: 0; background: transparent; overflow: hidden; }
 canvas { display: block; }
 </style>
@@ -106,7 +106,7 @@ canvas { display: block; }
       }, -.16 - .36*(1-enter),s);
     }, -.16*(1-enter));
   }
-  function callout(t, enter) {
+  function target(t) {
     const samples = p.target;
     let at = samples[0].slice(1);
     for (let i=1; i<samples.length; i++) {
@@ -114,6 +114,10 @@ canvas { display: block; }
       at = mix(a.slice(1), b.slice(1), part(t,a[0],b[0]));
       if (t <= b[0]) break;
     }
+    return at;
+  }
+  function callout(t, enter) {
+    const at = target(t);
     const arm = [at, mix(at,p.center,enter)];
     stroke(arm, ink+"AA", 9*s); stroke(arm, paper, 4*s);
     ring(at, t/p.hold[0]);
@@ -137,6 +141,50 @@ canvas { display: block; }
     let i = 1;
     while (i < stops.length-1 && d > stops[i]) i++;
     return mix(p.points[i-1],p.points[i],part(d,stops[i-1],stops[i]));
+  }
+
+  // Sample the same centreline for every seek. Pressure depends on distance,
+  // so holding a completed stroke cannot make its edges crawl.
+  function pencil(t) {
+    if (p.target) {
+      const [x,y] = target(t);
+      c.translate(x-p.target[0][1],y-p.target[0][2]);
+    }
+    const arrow = p.shape === "arrow";
+    const progress = smooth(part(t,0,p.hold[0]));
+    const end = Math.min(1, progress/(arrow ? .79 : 1));
+    const steps = Math.max(32,Math.ceil(length/3));
+    let a = point(0);
+    for (let i=1; i<=Math.ceil(steps*end); i++) {
+      const u = Math.min(end,i/steps), b = point(u*length);
+      const pressure = .32 + .61*Math.sin(Math.PI*u) + .07*Math.sin(13*u);
+      stroke([a,b],line,8*s*pressure); a=b;
+    }
+    if (arrow && progress > .79) {
+      const b=point(length), a=point(length-Math.min(20*s,length*.2));
+      const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      const r=Math.min(34*s,length*.28)*part(progress,.79,1);
+      local(b,()=>stroke([[-r,.54*r],[0,0],[-.91*r,-.47*r]],line,6*s),angle);
+    }
+  }
+
+  function quote(frame) {
+    const [x,y] = p.center, type = p.text;
+    letters(type,x,y,paper,true);
+    const mark = p.marks.find(([, ,first,end])=>first<=frame && frame<end);
+    if (!mark) return;
+    const [a,b,first,end] = mark, chars = Array.from(type.lines[0]);
+    c.font = type.px+"px Travel";
+    const width = n => c.measureText(chars.slice(0,n).join("")).width;
+    const whole = width(chars.length), fit = Math.min(1,type.w/whole);
+    const start = x+(width(a)-whole/2)*fit;
+    const size = (width(b)-width(a))*fit;
+    const phase = (frame-first+1)/(end-first);
+    const baseline = y+type.px*.66;
+    c.beginPath(); c.moveTo(start,baseline);
+    const d = size*arrive(clamp(phase*2.8));
+    c.quadraticCurveTo(start+d*.45,baseline-.08*type.px,start+d,baseline-.02*type.px);
+    c.lineCap="round"; c.lineWidth=type.px*.09; c.strokeStyle=line; c.stroke();
   }
   function vehicle(d, phase) {
     const pos = point(d), a = point(d-15*s), b = point(d+15*s);
@@ -186,7 +234,7 @@ canvas { display: block; }
     }
     vehicle(d,phase);
   }
-  let now = 0, ready = false;
+  let now = 0, ready = !p.font;
   function draw(seconds) {
     now = +seconds;
     const t = clamp(Math.round(now*fps) / last);
@@ -199,14 +247,17 @@ canvas { display: block; }
     if (p.kind === "title") title(enter);
     if (p.kind === "ticket") ticket(enter);
     if (p.kind === "callout") callout(t,enter);
+    if (p.kind === "ink") pencil(t);
+    if (p.kind === "quote") quote(Math.round(now*fps));
     c.restore();
   }
-  window.__timelines = { travel: {
+  window.__timelines = window.__timelines || {};
+  window.__timelines["travel"] = {
     duration() { return +root.dataset.duration }, time() { return now },
     seek(sec) { draw(sec); return this }, pause() { return this },
     play() { return this }, timeScale() { return 1 }
-  }};
-  document.fonts.load("64px Travel").then(fonts => { ready = fonts.length > 0; draw(now); });
+  };
+  if (p.font) document.fonts.load("64px Travel").then(fonts => { ready = fonts.length > 0; draw(now); });
 })();
 </script>
 </html>

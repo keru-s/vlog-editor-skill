@@ -1,6 +1,8 @@
 """Plan text and path geometry on a 1080-unit short edge, before rendering the local canvas."""
 from __future__ import annotations
 
+import itertools
+import math
 import re
 from pathlib import Path
 
@@ -15,6 +17,8 @@ FIELDS = {
     "title": {"text", "detail", "center"},
     "ticket": {"text", "detail", "center"},
     "callout": {"text", "center", "target"},
+    "ink": {"points", "shape", "target", "curve"},
+    "quote": {"text", "center", "marks"},
 }
 
 
@@ -73,7 +77,7 @@ def place_label(point, w, h, width, height, scale, path, previous):
         center = [max(w / 2 + 10, min(width - w / 2 - 10, x + a)),
                   max(h / 2 + 10, min(height - h / 2 - 10, y + b))]
         box = bounds(center, w, h)
-        collision = any(intersects(box, u, v) for u, v in zip(path, path[1:]))
+        collision = any(intersects(box, u, v) for u, v in itertools.pairwise(path))
         covered = any(overlaps(box, old) for old in previous.values())
         if not (collision or covered):
             return center
@@ -81,9 +85,29 @@ def place_label(point, w, h, width, height, scale, path, previous):
     return min(candidates, key=lambda row: row[:2])[2]
 
 
+def pencil_path(points, shape):
+    """A circle uses two measured corners. The tail runs a little past the start."""
+    if len(points) < 2 or any(a == b for a, b in itertools.pairwise(points)):
+        raise ValueError("Mark at least two points with no consecutive repeats")
+    if shape in ("line", "arrow"):
+        return points
+    if shape != "circle" or len(points) != 2:
+        raise ValueError("Use line, arrow or two opposite corners for circle")
+    (x, y), (r, b) = points
+    if x >= r or y >= b:
+        raise ValueError("Mark top left and bottom right for circle")
+    loop = []
+    for i in range(97):
+        a = -1.18 - math.tau * 1.075 * i / 96
+        radius = 1 + .026 * math.sin(2*a) + .018 * math.sin(3*a + i/42)
+        loop.append([(x+r)/2 + (r-x)/2 * radius * math.cos(a),
+                     (y+b)/2 + (b-y)/2 * radius * math.sin(a)])
+    return loop
+
+
 def layout(design, size, frames):
     if not isinstance(design, dict) or design.get("kind") not in tuple(FIELDS):
-        raise ValueError("Choose kind route, title, ticket or callout")
+        raise ValueError("Choose kind " + ", ".join(FIELDS))
     kind = design["kind"]
     extra = set(design) - FIELDS[kind] - COLORS.keys() - {"font", "scale", "hold", "kind"}
     if extra:
@@ -97,7 +121,10 @@ def layout(design, size, frames):
     face = design.get("font", "brush" if kind == "title" else "round")
     if face not in tuple(FACES):
         raise ValueError("Use font brush or round")
-    font = ImageFont.truetype(str(FACES[face]), 100)
+    if kind == "ink":
+        face = None
+    else:
+        font = ImageFont.truetype(str(FACES[face]), 100)
     hold = pair(design.get("hold", [.14, .87]), "hold")
     if not 0 < hold[0] < hold[1] < 1:
         raise ValueError("hold must leave time for both entrance and exit")
@@ -134,7 +161,40 @@ def layout(design, size, frames):
             warnings.append(f"{key}: bounds extend outside the frame")
         boxes[key] = rect
 
-    if kind == "route":
+    if kind == "callout" or "target" in design:
+        samples = design.get("target")
+        if not isinstance(samples, list) or not samples:
+            raise ValueError("Supply target keyframes [time, x, y]")
+        target = plan["target"] = []
+        for item in samples:
+            if (not isinstance(item, list) or len(item) != 3 or not unit(item[0])
+                    or (target and item[0] <= target[-1][0])):
+                raise ValueError("Use strictly increasing target times in [0,1]")
+            target.append([item[0], *xy(item[1:])])
+            cues.append(item[0])
+
+    if kind == "ink":
+        points = design.get("points")
+        if not isinstance(points, list):
+            raise ValueError("Supply points for ink")
+        shape = plan["shape"] = design.get("shape", "line")
+        curve = design.get("curve", False)
+        if type(curve) is not bool or (curve and shape == "circle"):
+            raise ValueError("curve is a boolean for a line or arrow")
+        path = [xy(p) for p in points]
+        if curve:
+            path = schematic(path)
+        path = plan["points"] = pencil_path(path, shape)
+        # Points belong to the first observation. Later samples translate the whole stroke.
+        track = plan.get("target", [[0, 0, 0]])
+        limits = []
+        for axis in (0, 1):
+            pts = [p[axis] for p in path]
+            moves = [s[axis+1] - track[0][axis+1] for s in track]
+            limits.append((min(pts) + min(moves), max(pts) + max(moves)))
+        pad = 24 if shape == "arrow" else 5
+        box(kind, [(a+b)/2 for a, b in limits], *(b-a+2*pad*scale for a, b in limits))
+    elif kind == "route":
         points = design.get("points")
         if not isinstance(points, list) or len(points) < 2:
             raise ValueError("Provide at least two projected points")
@@ -145,7 +205,7 @@ def layout(design, size, frames):
         elif shape != "polyline":
             raise ValueError("Use shape polyline or schematic")
         plan["points"] = path
-        if any(a == b for a, b in zip(path, path[1:])):
+        if any(a == b for a, b in itertools.pairwise(path)):
             raise ValueError("Merge consecutive duplicate points")
         marker = plan["marker"] = design.get("marker", "dot")
         if marker not in ("dot", "boat", "plane"):
@@ -166,16 +226,17 @@ def layout(design, size, frames):
                 center = xy(labels[i])
             text["center"] = center
             box(key, center, w, h)
-            if any(intersects(boxes[key], a, b) for a, b in zip(path, path[1:])):
+            if any(intersects(boxes[key], a, b) for a, b in itertools.pairwise(path)):
                 warnings.append(f"{key}: route intersects label bounds")
         if overlaps(boxes["from"], boxes["to"]):
             warnings.append("Endpoint labels overlap")
     else:
-        center = plan["center"] = xy(design.get("center", [.5, .5]))
+        center = plan["center"] = xy(design.get("center", [.5, .78 if kind == "quote" else .5]))
         maximum = width * .84 - (186 * scale if kind == "ticket" else 0)
         if maximum <= 0:
             raise ValueError("Ticket stub exceeds the canvas")
-        text = plan["text"] = label("text", {"title": 160, "ticket": 83, "callout": 76}[kind], maximum)
+        px = {"title": 160, "ticket": 83, "callout": 76, "quote": 74}[kind]
+        text = plan["text"] = label("text", px, maximum)
         w, h = text["w"], text["h"]
         if "detail" in design:
             detail = plan["detail"] = label("detail", 51 if kind == "title" else 44, maximum)
@@ -184,16 +245,22 @@ def layout(design, size, frames):
             w, h = w + 186 * scale, max(188 * scale, h + 56 * scale)
         elif kind == "callout":
             w, h = w + 54 * scale, h + 16 * scale
-            samples = design.get("target")
-            if not isinstance(samples, list) or not samples:
-                raise ValueError("Supply target keyframes [time, x, y]")
-            target = plan["target"] = []
-            for item in samples:
-                if (not isinstance(item, list) or len(item) != 3 or not unit(item[0])
-                        or (target and item[0] <= target[-1][0])):
-                    raise ValueError("Use strictly increasing target times in [0,1]")
-                target.append([item[0], *xy(item[1:])])
-                cues.append(item[0])
+        elif kind == "quote":
+            marks = plan["marks"] = design.get("marks")
+            if text["lines"] != [design["text"]] or not isinstance(marks, list) or not marks:
+                raise ValueError("Use one unpadded line with timed phrase marks")
+            previous = 1
+            for mark in marks:
+                if (not isinstance(mark, list) or len(mark) != 4
+                        or any(type(i) is not int for i in mark)):
+                    raise ValueError("Use [start character, end character, first frame, end frame]")
+                a, b, first, end = mark
+                if not (0 <= a < b <= len(design["text"]) and design["text"][a:b].strip()
+                        and previous <= first < end <= frames-1):
+                    raise ValueError("Use valid phrases and ordered frame ranges within the visible layer")
+                cues.extend([first/(frames-1), (end-1)/(frames-1)])
+                previous = end
+            h += .32 * text["px"]
         plan["w"], plan["h"] = w, h
         box(kind, center, w, h)
         if kind == "callout" and any(intersects(boxes[kind], a[1:], b[1:])

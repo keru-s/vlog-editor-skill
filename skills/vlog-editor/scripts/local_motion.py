@@ -13,9 +13,8 @@ from fractions import Fraction
 from importlib.metadata import version
 from pathlib import Path
 
-from PIL import Image
-
 from motion_layout import FACES
+from PIL import Image
 from render_reuse import SDR_FILTER
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "templates/motion.html"
@@ -24,12 +23,14 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "templates/motion.html"
 def composition(plan, size, rate, frames, *, embed=False):
     """Only numeric attributes vary. Keep all text in an inert JSON data block."""
     template = TEMPLATE.read_text(encoding="utf-8")
-    values = {"width": size[0], "height": size[1], "fps": float(rate),
+    face = FACES.get(plan["font"])
+    font_rule = '@font-face { font-family: Travel; src: url("face.ttf") format("truetype"); }'
+    values = {"width": size[0], "height": size[1], "fps": float(rate), "font_rule": font_rule if face else "",
               "duration": float(frames / rate), "frames": frames}
     for key, value in values.items():
         template = template.replace("{{" + key + "}}", str(value))
     if embed:
-        template = offline_template(template, FACES[plan["font"]])
+        template = offline_template(template, face)
     data = json.dumps(plan, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
     if template.count("{{plan}}") != 1:
         raise ValueError("Missing or duplicate layout slot")
@@ -91,13 +92,13 @@ def runtime(root):
 def load_canvas(page, plan, size, rate, count):
     # Build only from the shipped template and fonts. Project HTML is never opened.
     page.set_content(composition(plan, size, rate, count, embed=True))
-    if not page.evaluate("""async ([w,h]) => {
-        const fonts = await document.fonts.load('64px Travel');
+    if not page.evaluate("""async ([w,h,useFont]) => {
+        const fonts = useFont ? await document.fonts.load('64px Travel') : [];
         await document.fonts.ready;
         const canvas = document.querySelector('#root canvas');
         return !!window.__timelines?.travel && canvas?.width === w && canvas.height === h
-               && fonts.length === 1 && fonts[0].status === 'loaded';
-    }""", size):
+               && (!useFont || (fonts.length === 1 && fonts[0].status === 'loaded'));
+    }""", [*size, bool(plan["font"])]):
         raise ValueError("Check the travel canvas, timeline and bundled font")
 
 

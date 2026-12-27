@@ -9,13 +9,12 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
-import yaml
-
 import local_motion
 import motion_layout
+import yaml
 from common import PROJECTS, project_file, project_root
-from overlay_paths import checked_output
 from local_motion import TEMPLATE, composition
+from overlay_paths import checked_output
 from render_reuse import digest, fingerprint, render_once
 
 
@@ -28,7 +27,7 @@ def keep_source(bundle, files):
         for name, contents in files.items():
             with (bundle / name).open("xb") as stream:
                 stream.write(contents)
-    if set(item.name for item in bundle.iterdir()) != set(files):
+    if {item.name for item in bundle.iterdir()} != set(files):
         raise ValueError("Unexpected source contents. Preserve the bundle and use a new output.")
     for name, contents in files.items():
         if project_file(bundle, name).read_bytes() != contents:
@@ -56,13 +55,15 @@ def run(args, *, projects=PROJECTS):
 
 
 def render_layer(args, root, design, plan, report, size, rate, page, renderer):
-    font = motion_layout.FACES[plan["font"]]
+    font = motion_layout.FACES.get(plan["font"])
     html = composition(plan, size, rate, args.frames)
-    files = {"index.html": html.encode(), "face.ttf": font.read_bytes(),
-             "OFL.txt": font.with_name("OFL.txt").read_bytes(),
+    files = {"index.html": html.encode(),
              "design.json": (json.dumps(design, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()}
-    dependencies = [Path(__file__), Path(motion_layout.__file__), Path(local_motion.__file__),
-                    TEMPLATE, font, font.with_name("OFL.txt")]
+    dependencies = [Path(__file__), Path(motion_layout.__file__), Path(local_motion.__file__), TEMPLATE]
+    if font:
+        license_file = font.with_name("OFL.txt")
+        files.update({"face.ttf": font.read_bytes(), "OFL.txt": license_file.read_bytes()})
+        dependencies.extend([font, license_file])
     settings = {"design": design, "size": list(size), "fps": str(rate), "frames": args.frames,
                 **renderer, "color": "bt709", "alpha": True}
     ticket = {}
@@ -98,13 +99,13 @@ def render_layer(args, root, design, plan, report, size, rate, page, renderer):
         produce()
         reused = False
     return {**ticket, **report, "reused": reused, "path": name.as_posix(), **renderer,
-            "source": bundle.relative_to(root).as_posix(), "font_sha256": digest(font)}
+            "source": bundle.relative_to(root).as_posix(), "font_sha256": digest(font) if font else None}
 
 
 def main(argv=None, *, projects=PROJECTS):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path)
-    parser.add_argument("design", type=Path, help="Project-relative JSON for route, title, ticket or callout")
+    parser.add_argument("design", type=Path, help="Project-relative JSON for " + ", ".join(motion_layout.FIELDS))
     parser.add_argument("--frames", type=int, required=True, help="Exact local duration in frames")
     parser.add_argument("--preview", action="store_true", help="1080p30 instead of UHD60")
     parser.add_argument("--vertical", action="store_true", help="Portrait canvas")
