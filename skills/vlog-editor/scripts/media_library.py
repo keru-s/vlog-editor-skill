@@ -12,7 +12,7 @@ import library_ids
 from common import catalog_connection, create_project, read_jsonl, read_project, utc_now
 from decision_exclusions import decision_files, is_photo, item_range, load_items
 from inventory import refresh_library
-from library_coverage import allowed, pending, review_jobs, seconds, validate
+from library_coverage import allowed, coverage, review_jobs, seconds, validate
 from library_ids import active, current
 from library_marks import MARKS, channel, index_text
 from library_search import interleave, normalize, related, synopsis
@@ -239,7 +239,7 @@ def enrich(db, root, drops, rows):
     return save(db, root, drops, updates, replace_marks=True)
 
 
-def status(db, root, drops, limit, offset):
+def status(db, root, drops, limit, offset, *, review_samples=False):
     stats = {kind: {"total": 0, "described": 0, "excluded": 0, "pending": 0, "blocked": 0} for kind in ("photo", "video")}
     motions = embedded(db)
     tracks = dict.fromkeys(stats["video"], 0)
@@ -247,6 +247,7 @@ def status(db, root, drops, limit, offset):
     gap_count = 0
     event_index = {"observations": 0, "with_events": 0, "paths": 0, "paths_with_events": 0}
     missing = {"frames": 0.0, "audio": 0.0}
+    sampled_only = 0.0
     jobs = 0
     for src in db.execute("SELECT * FROM sources ORDER BY rel"):
         rel = src["rel"]
@@ -271,13 +272,14 @@ def status(db, root, drops, limit, offset):
             event_index["paths"] += 1
             event_index["paths_with_events"] += int(tagged > 0)
         before = jobs
-        gaps = list(pending(src, spans, rows))
+        gaps, sampled = coverage(src, spans, rows, review_samples=review_samples)
+        sampled_only += sampled
         for gap in gaps:
             gap_count += 1
             for modality in gap["needs"]:
                 if modality in missing:
                     missing[modality] += gap["end"] - gap["start"]
-        for job in review_jobs(src, spans, gaps):
+        for job in review_jobs(gaps):
             if offset <= jobs < offset + limit:
                 if motion:
                     job["motion"] = motion
@@ -287,7 +289,9 @@ def status(db, root, drops, limit, offset):
     report = json.loads(db.execute("SELECT report FROM scan").fetchone()[0])
     return {"sources": stats, "embedded_videos": tracks, "pending_windows": jobs, "event_index": event_index,
             "exact_gap_count": gap_count, "missing_seconds": missing, "blocked": blocked, "next": queue,
-            "last_scan": report, "coverage": "sampled_visual_and_reported_audio_ranges"}
+            "next_offset": offset + limit if offset + limit < jobs else None,
+            "last_scan": report, "sampled_only_seconds": sampled_only,
+            "coverage": "reviewed_ranges" if review_samples else "reviewed_ranges_and_visual_samples"}
 
 
 def event_pairs(db, motions, drops, event):
@@ -365,13 +369,15 @@ def search(db, root, drops, query, event, limit, offset, highlight=None, brief=F
 
 
 def execute(project, command, *, asset=None, observations=None, decisions=(), query="", event=None,
-            highlight=None, limit=20, offset=0, brief=False):
+            highlight=None, limit=20, offset=0, brief=False, review_samples=False):
+    if review_samples and command != "status":
+        raise ValueError("Use --review-samples with status")
     if brief and command != "search":
         raise ValueError("Use --brief with search")
     if highlight is not None and (command != "search" or highlight not in HIGHLIGHTS):
         raise ValueError("Use --highlight high, normal or weak with search")
-    if not 1 <= limit <= 50 or offset < 0:
-        raise ValueError("Use 1–50 rows and nonnegative offset")
+    if limit < 1 or offset < 0:
+        raise ValueError("Use a positive limit and nonnegative offset")
     config = read_project(project, require_media=command != "lookup")
     project, root = Path(config["project_dir"]), Path(config["media_root"])
     if decisions and command != "refresh":
@@ -393,7 +399,7 @@ def execute(project, command, *, asset=None, observations=None, decisions=(), qu
                            ((p.relative_to(project).as_posix(),) for p in paths))
             return report
         if command == "status":
-            return status(db, root, drops, limit, offset)
+            return status(db, root, drops, limit, offset, review_samples=review_samples)
         if command == "lookup":
             info = library_ids.lookup(db, root, drops, embedded(db), asset, limit, offset)
             info["feedback"] = list(source_feedback(info["sources"], feedback))
@@ -416,13 +422,15 @@ def main():
         sub = commands.add_parser(name, help=help_text)
         sub.add_argument("--project", required=True, type=Path)
         if pages:
-            sub.add_argument("--limit", type=int, default=20)
-            sub.add_argument("--offset", type=int, default=0)
+            sub.add_argument("--limit", type=int, default=20, help="Rows per page (default 20)")
+            sub.add_argument("--offset", type=int, default=0, help="Resume at next_offset")
         return sub
 
     command("init", "Create PROJECT.md without scanning").add_argument("--media-root", required=True, type=Path)
     command("refresh", "Scan the entire media root").add_argument("--decisions", type=Path, nargs="+", default=[])
-    command("status", "List pending source windows", pages=True)
+    review = command("status", "List missing picture and sound by source interval", pages=True)
+    review.add_argument("--review-samples", action="store_true",
+                        help="Include sampled pictures without reviewed visual_ranges in the queue")
     command("lookup", "Find one ID or relative path", pages=True).add_argument("--asset", required=True)
     for name, description in (("add", "Save observations"), ("enrich", "Update marks"), ("bind", "Add aliases")):
         command(name, description).add_argument("--observations", required=True, type=Path, help="Project-local JSONL")

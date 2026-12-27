@@ -1,3 +1,9 @@
+# 开发中
+
+- [原生视频理解](../skills/vlog-editor/references/media-library.md#原生视频理解)按完整事件看听。建库取消固定切段和采样间隔，画面与原声可以分别记录实际范围。工具无法提供帧时间或版本号时可以省略。
+- 已有库无需重建。`media_library status --review-samples` 可找出只有采样依据的画面，继续保留实听记录。联合搜索按已看区间或实际采样点匹配声音。新写入 `visual_ranges` 后，请用支持该字段的版本查询，旧版会把整条记录都计为已看。
+- 素材库查询可以自行指定每页条数。用 `frame_strip` 核对剪点时，选取的帧较多会自动换行。
+
 # vlog-editor 0.6.0
 
 这一版让两段实拍按运镜方向接在一起，让短 Live 在合适的时刻入画，也能用旅行照片做一张片尾明信片。先按[镜头和声音选做法](../skills/vlog-editor/references/creative.md)。[参考项目与取舍](creative-sources.md)留在源码仓库。

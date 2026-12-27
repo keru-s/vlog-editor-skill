@@ -7,39 +7,58 @@ P=projects/my-trip
 vlog media_library lookup --project "$P" --asset A000001
 ```
 
-缺库、记录过期或用户要求更新时，获准扫描整个 media_root 才用 refresh。续做缺口用 status，它会检查全库原件，`--limit` 只限制返回的待办条数。只授权少数文件时按指定范围核查。
+缺库、记录过期或用户要求更新时，获准扫描整个 media_root 才用 refresh。续做缺口用 status，它会检查全库原件。只授权少数文件时按指定范围核查。`--limit` 控制每页条数，继续同一次查询时将 `next_offset` 传给 `--offset`。写入后从头查剩余待办。
 
 ```sh
 vlog media_library refresh --project "$P"
-vlog media_library status --project "$P" --limit 10
+vlog media_library status --project "$P"
 ```
 
 ## 原件、排除与隐私
 
 - SQLite 位于 `analysis/library/catalog.sqlite3`。refresh 复用路径、大小和纳秒修改时间相符的技术记录，重试失败项。旧库首次刷新可能需重新检查 JPEG 内嵌动态。旧清单不再更新。保留数据库、历史决定和原工程。看 scan_errors、skipped_links、unsupported_extensions、probe_errors、motion_scan_errors 和 blocked，失败或素材离线时不要当作已看完。
 - 自动读取 `analysis/decisions/` 下的 JSON、JSONL 和已登记文件。项目内其他历史决定首次用 `refresh --decisions "$P/文件.json"` 登记，可列多个。旧照片组逐张排除，父照片 drop 同时排除内嵌动态。动态单独 drop 只作用于对应源秒。keep 不抵销 drop，身份不明或要求撤销时保留原记录，核实明确人工决定后再处理。
-- 读取、预览或送给模型前核对最新 lookup 的 eligible、source_fingerprint 和 allowed_ranges。照片不可拆，视频按左闭右开源秒。以用户授权和未排除范围的交集为限，连同上下文一起检查。元数据调用也可能上传整份文件。只准本地处理时只用已确认留在本机的能力。获准传片段时本地精确解码重编码，仅保留允许的时间、轨道和模态，去掉元数据，复核边界再传。禁止用关键帧流复制代替精确裁切。
+- 已建库的原件在读取、预览或传输前核对最新 lookup 的 eligible、source_fingerprint 和 allowed_ranges。单独提供的片段可按授权直接看听，涉及已有项目仍先查历史排除。照片不可拆，视频按左闭右开源秒。以用户授权和未排除范围的交集为限，连同上下文一起检查。
+- 元数据调用也可能上传整份文件。只准本地处理时只用已确认留在本机的能力。只准传片段、某路录音或静音画面时，先在本地精确解码重编码，仅保留允许的时间、轨道和模态，去掉元数据，复核边界再传。请求窗口、关闭返回音频或关键帧流复制都不能代替上传前裁切。
 - JPG 可能含额外的 MP4 和原声，静照单独获准时先解码为干净的单帧。独立 MOV 和照片分别登记，核实后用相同事件关联。只对 JPG 内嵌视频使用 lookup 返回的子项路径和指纹。可在脚本中用 `with motion_photo.materialize_motion(project, media_root, motion) as path:` 临时本地读取，再按允许范围取段。临时路径只在上下文内有效。
 
 ## 看听与记录
 
-技术盘点只交清单状态和失败项。完整建库时分批按 status.next 的 needs 查看照片、视频与原声，包含竖拍和未入选的素材。gaps 给出缺失范围，上下文不算已看。用 Agent 原生音画能力核实，照片看转正后的完整主图，HEIC 注意缩略图或局部瓦片。缺声音只补听。转写不能代替听音。无需用户逐批挑片。
+只做技术盘点时交清单状态和失败项即止。照片看转正后的完整主图，HEIC 注意缩略图或局部瓦片。视频和 Live 动态优先通过当前会话的原生视频输入看听，先核对[授权范围](#原件排除与隐私)。
 
-每行 JSONL 写一张照片或同一来源的一段实证。下面是格式示例，替换为实际事实和源秒，路径相对原片根。核实同场后共用能辨别时间地点的事件名，各自记录动作和原话。区分观察、不确定性与剪辑设想。
+### 原生视频理解
+
+**按事件看。** 可直接输入视频时，省去预切、抽帧和转写。短片连着同期声看完整动作。长片先找场景和声音变化，已知时间就直达那一段。跟着一次谈话从开口听到回应，跟着一次转弯从前景遮挡看到海湾露出。工具需要分次返回时，跨页接着看听同一件事。前后文限于同一连续获准区间。
+
+**使用 `video_view` 时**，直接传宿主给出的已上传视频引用。本地文件确认整份可传后调用一次 `get_metadata`，后续复用同一 `source_ref`。需要同期声且能听音时一起请求 `frames` 和 `audio`。有 `next_cursor` 就保持参数不变续页。即使 `audio_status=present` 也要核对声音实际截止到哪里。`pending` 表示还没返回，可续页或单独请求该段音频。区分无音轨、未取得音频和实听安静。
+
+**回看决定剪点的几秒。** 听到笑声却没看到缘由、相邻画面跳过动作时，缩小时间窗、提高取样帧率，带上前后声画。比如同伴放下手又挥了一次，回看中间的停顿，听清画外喊声，再定入出点。不确定谁在回应就保留疑问。
+
+**主动找短动作。** 眼神、掠过镜头的前景可能没有声响，概览里前后两幅画面也可能相同。找这类瞬间时，在可能发生的区间主动加密回看。只看过稀疏采样时，不要断言原片里没有。要借遮挡切到下一景，用[原帧核对](delivery.md#逐帧定位)哪几帧遮满画面。
+
+**格式或大小受限时**，在本地制备获准的兼容片段，保留源时间映射再交给原生视频输入。只能取得静帧或转写时，用来定位候选，写明未核实的运动、语气或同步。
+
+### 写入观察
+
+仅在获准建库或更新时写入。完整建库按 `status.next` 的 `needs` 和 `gaps` 补齐缺口，包含竖拍和未入选素材。只缺声音就补听。相连的缺口放在一起，按事件决定一次看多少。需要上下文时先核对 `allowed_range` 和本次授权。
+
+每行 JSONL 写一张照片或同一来源的一段观察，路径相对原片根。长镜头可以整段记录。想单独找到第二次挥手，就按这次动作的源秒另写一条，与整段共用事件名。保留实听原话，把推测留在 `uncertainty`。下面的例子里，离岸画面看了 45 秒，中间有 3 秒录音尚未听取。
 
 ```jsonl
-{"relative_path":"海边.jpg","source_fingerprint":"123:456","visual":"白船在画面右上","events":["离岸"],"evidence":{"method":"原图","version":"未知","image_seen":true}}
-{"relative_path":"船.mov","source_fingerprint":"789:123","start":4,"end":7,"visual":"白船驶离码头","sound":"汽笛后有笑声","tags":["海边"],"events":["离岸"],"evidence":{"method":"授权音画片段","version":"未知","frame_times":[4,5,6],"audio_ranges":[[4,7]],"more_pages":false}}
+{"relative_path":"海边.jpg","source_fingerprint":"123:456","visual":"白船在画面右上","events":["离岸"],"evidence":{"method":"原图","image_seen":true}}
+{"relative_path":"船.mov","source_fingerprint":"789:123","start":4,"end":49,"visual":"白船驶离码头，同伴放下手又挥了一次","sound":"开头响起汽笛，结尾有人笑","events":["离岸"],"evidence":{"method":"原生视频","visual_ranges":[[4,49]],"audio_ranges":[[4,22],[25,49]]}}
 ```
 
-视频每段最多 30 秒，首尾与采样间隔不超过约 2 秒，快动作加密。frame_times 用实际帧时间，audio_ranges 写实听范围。只看到或只听到时只写相应字段。声音有缺口时和画面分行。收完对应页才写 more_pages=false。可写 transcript 和 evidence.transcript_ranges 标注台词。短片局部秒数换回原片时间。工具未提供证据时不编时间戳。
+- `start`、`end` 用原片秒数，含头不含尾。裁出的小片按实际偏移换回源秒。直接看原片时，已是源秒的时间戳保持不变。无法核对起止时只留定性判断。
+- `evidence.method` 写实际看听方式。画面用 `visual_ranges` 记已看区间，声音用 `audio_ranges` 记实听区间，可以各自缺段。只看或只听时只写相应字段。台词用 `transcript` 和 `evidence.transcript_ranges`，转写不计实听。
+- 只有采样画面时，用 `frame_times` 记返回的采样时间，别把请求窗口当作已看区间。核实动作后可补写对应的 `visual_ranges`。工具没有提供帧时间或版本时省去这些字段。分页工具收完对应页才写 `more_pages=false`，不分页时省略。
 
 ```sh
 vlog media_library add --project "$P" --observations "$P/analysis/batch.jsonl"
 vlog media_library status --project "$P"
 ```
 
-每批后重查缺口。中断从 status 续做。报告各类覆盖、待看待听秒数、排除、阻塞与可复查的例子。described 代表所记的采样和实听覆盖，不能证明逐帧看过。
+报告待看、待听、仅采样的秒数和排除、阻塞项。默认 `status` 沿用旧库采样记录，`described` 允许仅有采样画面。`sampled_only_seconds` 单列尚无已看区间的采样时长。完整建库时用 `status --review-samples` 查漏，已听的声音无需重听。只能取得采样的部分如实列明。单个剪点直接回看该处和两侧即可。
 
 ## 检索与修订
 
@@ -50,11 +69,11 @@ vlog media_library search --project "$P" --query "挥" --query "岸线" --query 
 vlog media_library search --project "$P" --event "离岸" --brief
 ```
 
-`--event` 和 `--highlight` 会限制每一组关键词。重复 `--query` 分组找，`via` 标明命中组。同组用空格或逗号分词，要求证据区间有交集。`--query "挥手 汽笛"` 会漏掉先挥手、后鸣笛的两段独立记录。即便区间重合也要回听回看，不能据此认定谁在回应谁。
+`--event` 和 `--highlight` 会限制每一组关键词。重复 `--query` 分组找，`via` 标明命中组。同组用空格或逗号分词，要求证据时间有交集。只有采样画面时，采样点要落在实听区间内。`--query "挥手 汽笛"` 会漏掉先挥手、后鸣笛的两段独立记录。即便时间重合也要回听回看，不能据此认定谁在回应谁。
 
-用 `--offset` 接 `next_offset`，合并两路命中。按路径、指纹、源区间和通道辨认重复记录。照片和内嵌 Live 可能共用 `asset_no`，两者分别保留。按[原件与排除](#原件排除与隐私)用 lookup 查状态、反馈和可用区间。证据不足时在获准范围内补看相邻取段和其他机位。
+合并两路命中，按路径、指纹、源区间和通道辨认重复记录。照片和内嵌 Live 可能共用 `asset_no`，两者分别保留。`--brief` 中 `sampled_only=true` 表示只有采样画面。按[原件与排除](#原件排除与隐私)用 lookup 查状态、反馈和可用区间。证据不足时在获准范围内补看相邻取段和其他机位。
 
-**比较取段。** 同一用途的候选在目标画幅连看起点、变化和落点。人物看手势和神态是否完整，风景看视野何时打开。对齐连拍和相邻 Live 的重叠动作，避免无意重演。风噪里的好画面和晃动画面里的好对白可以[分开取用](music.md#保留原声另配画面)。
+**比较取段。** 用[原生视频理解](#原生视频理解)在目标画幅对看同一用途的候选。人物看手势和神态是否完整，风景看视野何时打开。对齐连拍和相邻 Live 的重叠动作，避免无意重演。风噪里的好画面和晃动画面里的好对白可以[分开取用](music.md#保留原声另配画面)。
 
 **排查旧库漏检。** 获准查全库时看 `status.event_index`。在所有有效观察中，`with_events / observations` 表示直接标了事件的条数与总条数，`paths_with_events / paths` 按来源计。照片与内嵌动态分开计，配对带出的命中不算直接标注。即使每条都有标注，同一场仍可能用了不同名称。
 

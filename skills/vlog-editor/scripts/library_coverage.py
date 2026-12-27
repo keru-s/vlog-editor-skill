@@ -1,14 +1,10 @@
 """Evidence contract and interval accounting for the travel library (source seconds)."""
 from __future__ import annotations
 
-import itertools
 import math
 
 from library_marks import MARKS, PICTURE, RATING, channel
 
-WINDOW = 30
-CONTEXT_GAP = 2
-MIN_REVIEW_WINDOW = 2
 FIELDS = {"relative_path", "source_fingerprint", "start", "end", "visual", "sound",
           "transcript", "tags", "events", "place", "quality", "uncertainty", "evidence", *MARKS}
 
@@ -69,149 +65,119 @@ def validate(row, source, spans):
         if not isinstance(values, list) or not all(filled(v) for v in values):
             raise ValueError(f"Expected a list of names for {key}")
     ev = row["evidence"]
-    if not isinstance(ev, dict) or not all(filled(ev.get(k)) for k in ("method", "version")):
-        raise ValueError("Describe actual evidence and version")
-    if set(ev) - {"method", "version", "image_seen", "frame_times", "audio_ranges", "transcript_ranges",
-                  "more_pages", "sampling"}:
+    if not isinstance(ev, dict) or not filled(ev.get("method")):
+        raise ValueError("Describe how the material was reviewed")
+    if "version" in ev and not filled(ev["version"]):
+        raise ValueError("Give a text version or omit it")
+    if set(ev) - {"method", "version", "image_seen", "frame_times", "visual_ranges", "audio_ranges",
+                  "transcript_ranges", "more_pages", "sampling"}:
         raise ValueError("Unknown evidence fields")
+    if ev.get("more_pages", False) is not False:
+        raise ValueError("Finish pagination or report a smaller verified window")
     if source["kind"] == "photo":
         if not spans or not row.get("visual") or ev.get("image_seen") is not True:
             raise ValueError("Photo needs an allowed and viewed image")
         if {"sound", "start", "end", "transcript"} & row.keys() or {
-            "frame_times", "audio_ranges", "transcript_ranges"
+            "frame_times", "visual_ranges", "audio_ranges", "transcript_ranges"
         } & ev.keys():
             raise ValueError("Keep Live Photo audio and motion on the video source")
         return 0, 1, "photo"
+
     start, end = seconds(row["start"]), seconds(row["end"])
-    if not contains(spans, start, end) or end - start > WINDOW + 1e-8:
-        raise ValueError("Window exceeds source, exclusion boundary or 30 s")
+    if not contains(spans, start, end):
+        raise ValueError("Observation must lie within one allowed source interval")
     if "image_seen" in ev or not (row.get("visual") or row.get("sound") or row.get("transcript")):
         raise ValueError("Expected time-based observations")
     if not source["audio"] and ("sound" in row or "transcript" in row):
         raise ValueError("No audio track")
-    if "transcript_ranges" in ev:
-        ranges = ev["transcript_ranges"]
-        if not row.get("transcript") or not isinstance(ranges, list) or not ranges:
-            raise ValueError("Transcript ranges require a transcript and nonempty array")
+    for key, field in (("visual_ranges", "visual"), ("audio_ranges", "sound"), ("transcript_ranges", "transcript")):
+        if key not in ev:
+            continue
+        ranges = ev[key]
+        if field not in row and ranges == []:
+            continue
+        if field not in row or not isinstance(ranges, list) or not ranges:
+            raise ValueError(f"Pair {key} with {field} and a nonempty array")
         for interval in ranges:
             if (not isinstance(interval, list) or len(interval) != 2
                     or not start <= seconds(interval[0]) < seconds(interval[1]) <= end):
-                raise ValueError("Transcript range outside reviewed window")
-    if ev.get("more_pages") is not False:
-        raise ValueError("Finish pagination or report a smaller verified window")
-    frames = sorted(seconds(t) for t in ev.get("frame_times", []))
-    audio = sorted((seconds(a), seconds(b)) for a, b in ev.get("audio_ranges", []))
-    if bool(frames) != bool(row.get("visual")) or bool(audio) != bool(row.get("sound")):
-        raise ValueError("Pair observations with frame times or heard audio ranges")
-    cursor = start
-    for a, b in audio:
-        if not start <= a < b <= end:
-            raise ValueError("Audio outside reviewed window")
-        if frames and a > cursor:
-            raise ValueError("Save partial audio separately")
-        cursor = max(cursor, b)
-    if frames and audio and cursor < end:
-        raise ValueError("Save partial audio separately")
-    if frames:
-        if frames[0] < start or frames[-1] >= end:
-            raise ValueError("Frame outside reviewed window")
-        # A lone still cannot account for a long action. Split sparse evidence at gaps.
-        times = [start, *frames, end]
-        if max(b - a for a, b in itertools.pairwise(times)) > 2.01:
-            raise ValueError("Visual sampling gap over 2 seconds. Split or inspect missing intervals")
+                raise ValueError(f"Invalid {key} within the observation")
+    if "sound" in row and "audio_ranges" not in ev:
+        raise ValueError("Give the heard audio ranges")
+    times = ev.get("frame_times", [])
+    if not isinstance(times, list) or (times and "visual" not in row):
+        raise ValueError("Pair frame times with a visual observation")
+    if "visual" in row and "visual_ranges" not in ev and not times:
+        raise ValueError("Give reviewed visual ranges or sampled frame times")
+    viewed = ev.get("visual_ranges", [(start, end)])
+    for timestamp in times:
+        t = seconds(timestamp)
+        if not any(a <= t < b for a, b in viewed):
+            raise ValueError("Frame outside reviewed visual ranges")
     return start, end, channel(row)
 
 
-def pending(source, spans, records):
-    """Partition permitted time by actual visual and sound coverage, then bound each job."""
+def coverage(source, spans, records, *, review_samples=False):
+    """Return exact gaps and time supported only by sampled images, counting overlaps once."""
     base = {"relative_path": source["rel"], "source_fingerprint": source["fingerprint"]}
     if source["kind"] == "photo":
-        if spans and not records:
-            yield {**base, "needs": ["photo"]}
-        return
+        return ([{**base, "needs": ["photo"]}] if spans and not records else []), 0.0
+
     changes = []
     for row in records:
-        if "visual" in row:
-            changes.extend([(row["start"], 1, 0), (row["end"], -1, 0)])
-        for a, b in row["evidence"].get("audio_ranges", []):
-            changes.extend([(a, 0, 1), (b, 0, -1)])
+        ev = row["evidence"]
+        if "visual" in row and "visual_ranges" not in ev:
+            # Frame inventories describe the sampled window, not a continuous viewing.
+            changes.extend([(row["start"], 0, 1, 0), (row["end"], 0, -1, 0)])
+        for a, b in ev.get("visual_ranges", []):
+            changes.extend([(a, 1, 0, 0), (b, -1, 0, 0)])
+        for a, b in ev.get("audio_ranges", []):
+            changes.extend([(a, 0, 0, 1), (b, 0, 0, -1)])
     changes.sort()
-    index = picture = audio = 0
+    gaps = []
+    sampled_only = 0.0
+    index = viewed = sampled = heard = 0
     for start, end in spans:
         cursor = start
         while cursor < end:
             while index < len(changes) and changes[index][0] <= cursor:
-                _, v, a = changes[index]
-                picture += v
-                audio += a
+                _, v, s, a = changes[index]
+                viewed += v
+                sampled += s
+                heard += a
                 index += 1
             stop = min(end, changes[index][0]) if index < len(changes) else end
-            needs = ([] if picture else ["frames"]) + (["audio"] if source["audio"] and not audio else [])
+            if sampled and not viewed:
+                sampled_only += stop - cursor
+            needs = []
+            if not viewed and (review_samples or not sampled):
+                needs.append("frames")
+            if source["audio"] and not heard:
+                needs.append("audio")
             if needs:
-                while cursor < stop:
-                    until = min(stop, cursor + WINDOW)
-                    yield {**base, "start": cursor, "end": until, "needs": needs}
-                    cursor = until
+                if gaps and gaps[-1]["end"] == cursor and gaps[-1]["needs"] == needs:
+                    gaps[-1]["end"] = stop
+                else:
+                    gaps.append({**base, "allowed_range": [start, end],
+                                 "start": cursor, "end": stop, "needs": needs})
             cursor = stop
+    return gaps, sampled_only
 
 
-def _cluster_jobs(base, gaps, allowed_start, allowed_end):
-    """Partition nearby gaps into bounded balanced jobs, retaining exact coverage needs."""
-    first, last = gaps[0]["start"], gaps[-1]["end"]
-    count = math.ceil((last - first) / WINDOW)
-    position = 0
-    for index in range(count):
-        # Balanced partitions keep a 30.017-second gap from producing a tiny tail window.
-        left = first + (last - first) * index / count
-        right = last if index == count - 1 else first + (last - first) * (index + 1) / count
-        while gaps[position]["end"] <= left:
-            position += 1
-        pieces = []
-        for gap_index in range(position, len(gaps)):
-            gap = gaps[gap_index]
-            if gap["start"] >= right:
-                break
-            pieces.append({"start": max(left, gap["start"]), "end": min(right, gap["end"]),
-                           "needs": gap["needs"]})
-        if not pieces:
+def review_jobs(gaps):
+    """Keep contiguous work together. The editor can choose context within the allowed span."""
+    job = None
+    for gap in gaps:
+        if "start" not in gap:
+            yield gap
             continue
-        start, end = pieces[0]["start"], pieces[-1]["end"]
-        lower = allowed_start if index == 0 else left
-        upper = allowed_end if index == count - 1 else right
-        target = min(MIN_REVIEW_WINDOW, upper - lower)
-        if end - start < target:
-            # Give a subsecond gap enough review context on either side when available.
-            padding = target - (end - start)
-            start = max(lower, min(start - padding / 2, upper - target))
-            end = min(upper, max(end, start + target))
-        modalities = {need for piece in pieces for need in piece["needs"]}
-        yield {**base, "start": start, "end": end,
-               "needs": [need for need in ("frames", "audio") if need in modalities],
-               "gaps": pieces}
-
-
-def review_jobs(source, spans, gaps):
-    """Schedule missing observations without turning extra review context into evidence."""
-    if source["kind"] == "photo":
-        yield from gaps
-        return
-    if not spans:
-        return
-    base = {"relative_path": source["rel"], "source_fingerprint": source["fingerprint"]}
-    missing = iter(gaps)
-    gap = next(missing, None)
-    for start, end in spans:
-        cluster = []
-        while gap is not None and gap["start"] < end:
-            piece = {key: gap[key] for key in ("start", "end", "needs")}
-            if cluster and piece["start"] - cluster[-1]["end"] > CONTEXT_GAP:
-                yield from _cluster_jobs(base, cluster, start, end)
-                cluster = []
-            if (cluster and piece["start"] == cluster[-1]["end"]
-                    and piece["needs"] == cluster[-1]["needs"]):
-                cluster[-1]["end"] = piece["end"]
-            else:
-                cluster.append(piece)
-            gap = next(missing, None)
-        if cluster:
-            yield from _cluster_jobs(base, cluster, start, end)
+        if not job or job["end"] != gap["start"] or job["allowed_range"] != gap["allowed_range"]:
+            if job:
+                yield job
+            job = {**gap, "gaps": []}
+        job["end"] = gap["end"]
+        if job["needs"] != gap["needs"]:
+            job["needs"] = ["frames", "audio"]
+        job["gaps"].append({key: gap[key] for key in ("start", "end", "needs")})
+    if job:
+        yield job

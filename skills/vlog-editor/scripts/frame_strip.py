@@ -31,18 +31,26 @@ def thumbnails(path, info, frames):
     stride = size[0] * size[1] * 4
     if len(raw) != len(frames) * stride:
         raise ValueError(f"Clip does not reach frame {frames[-1]}")
-    return [Image.frombytes("RGBA", size, raw[i:i + stride]) for i in range(0, len(raw), stride)]
+    # Share the decoded pixels with Pillow while composing a multi-row sheet.
+    pixels = memoryview(raw)
+    return [Image.frombuffer("RGBA", size, pixels[i:i + stride], "raw", "RGBA", 0, 1)
+            for i in range(0, len(raw), stride)]
 
 
 def strip(images, frames, grid):
     width, height = images[0].size
-    left, top = (26, 18) if grid else (0, 0)
+    left, header = (26, 18) if grid else (0, 0)
     step = left + width + 6
-    out = Image.new("RGB", (step * len(frames) - 6, top + height + 24), "#191b1f")
+    columns = min(7, len(frames))
+    rows = (len(frames) + columns - 1) // columns
+    row_height = header + height + 24
+    out = Image.new("RGB", (step * columns - 6, row_height * rows), "#191b1f")
     draw = ImageDraw.Draw(out, "RGBA")
     font = ImageFont.load_default(size=14)
     for i, (image, frame) in enumerate(zip(images, frames, strict=True)):
-        x = i * step + left
+        line, column = divmod(i, columns)
+        x = column * step + left
+        top = line * row_height + header
         low, high = image.getchannel("A").getextrema()
         label = f"#{frame}"
         if low < 255:
@@ -61,7 +69,7 @@ def strip(images, frames, grid):
                     draw.line((u + delta, top, u + delta, top + height - 1), shade)
                     draw.line((x, v + delta, x + width - 1, v + delta), shade)
                 if k % 2 == 0:
-                    draw.text((u, 8), str(k / 10), anchor="mm")
+                    draw.text((u, top - 10), str(k / 10), anchor="mm")
                     draw.text((x - 14, v), str(k / 10), anchor="mm")
     return out
 
@@ -77,8 +85,8 @@ def main(argv=None, *, projects=PROJECTS):
     if "FFREPORT" in os.environ:
         parser.error("Unset FFREPORT before reading project video")
     frames = args.frames
-    if frames[0] < 0 or len(frames) > 7 or frames != sorted(set(frames)):
-        parser.error("Use 1 to 7 increasing, nonnegative frame numbers")
+    if frames[0] < 0 or frames != sorted(set(frames)):
+        parser.error("Use increasing, nonnegative frame numbers")
     try:
         path = local_export(args.project, args.file, projects)
         project = args.project.absolute()

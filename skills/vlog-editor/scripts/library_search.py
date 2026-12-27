@@ -11,12 +11,15 @@ def evidence_intervals(a, b, row, terms, event, shared, highlight):
     sound_text = normalize(row.get("sound", ""))
     speech_text = normalize(row.get("transcript", ""))
     visual_text = normalize(row.get("visual", ""))
-    # Generic labels on audio-only notes have no support outside the heard ranges.
-    default = [(a, b)]
-    if not visual_text:
-        default = (sound if sound_text else []) + (speech if speech_text else [])
+    picture = ev.get("visual_ranges", [])
+    if visual_text and not picture:
+        # A photograph is one unit. Each sampled video frame is a point, not
+        # evidence about all the time between that frame and the next one.
+        picture = [(t, t) for t in ev["frame_times"]] if "frame_times" in ev else [(a, b)]
+    # Events and generic labels can refer to any supported part of the observation.
+    default = picture + sound + (speech if speech_text else [])
     marks = [normalize(row[k]) for k in MARKS if k in row]
-    mark_ranges = [(a, b)] if visual_text else sound
+    mark_ranges = picture or sound
     spans = {}
     for term in terms:
         ranges = []
@@ -25,7 +28,7 @@ def evidence_intervals(a, b, row, terms, event, shared, highlight):
         if term in speech_text:
             ranges.extend(speech)
         if term in visual_text:
-            ranges.append((a, b))
+            ranges.extend(picture)
         if not ranges and any(term in value for value in marks):
             ranges = mark_ranges
         if not ranges and any(term in normalize(str(row.get(key, ""))) for key in LABELS):
@@ -59,7 +62,8 @@ def related(rows, terms, event, *, shared=False, highlight=None):
             intervals.extend(parts)
     active = []
     for interval in sorted(intervals, key=lambda i: i[0]):
-        active = [i for i in active if i[1] > interval[0]]
+        # Include points at the same instant, but exclude intervals ending there.
+        active = [i for i in active if i[1] > interval[0] or i[0] == interval[0]]
         active.append(interval)
         needed = required.copy()
         group = []
@@ -102,7 +106,9 @@ def synopsis(hit):
             if field in row:
                 value = row[field]
                 note[field] = value if len(value) <= 80 else value[:79] + "…"
-        for field in ("audio_ranges", "transcript_ranges"):
+        if "visual" in row and "frame_times" in row["evidence"] and "visual_ranges" not in row["evidence"]:
+            note["sampled_only"] = True
+        for field in ("visual_ranges", "audio_ranges", "transcript_ranges"):
             if field in row["evidence"]:
                 note[field] = row["evidence"][field]
         notes.append(note)

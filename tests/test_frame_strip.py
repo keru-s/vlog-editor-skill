@@ -36,11 +36,11 @@ class FrameStrip(unittest.TestCase):
             "-vf", tags, "-frames:v", "12", *codec, self.project / name,
         ], check=True)
 
-    def extract(self, file, *frames):
+    def extract(self, file, *frames, grid=False):
         with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()) as output:
             frame_strip.main([
                 "--project", str(self.project), file, "--out", self.output.name,
-                "--frames", *map(str, frames),
+                "--frames", *map(str, frames), *(["--grid"] if grid else []),
             ], projects=self.project.parent)
         return json.loads(output.getvalue())
 
@@ -62,6 +62,27 @@ class FrameStrip(unittest.TestCase):
         self.clip("demo.mp4", "color=s=320x180:r=30")
         with self.assertRaises(SystemExit):
             self.extract("demo.mp4", 5, 12)
+        self.assertFalse(self.output.exists())
+
+    def test_wrapped_grid_keeps_frame_order_and_labels(self):
+        self.clip("demo.mp4", "color=s=320x180:r=25,geq=lum='24+18*N':cb=128:cr=128")
+        result = self.extract("demo.mp4", *range(12), grid=True)
+        self.assertEqual(result["frames"], list(range(12)))
+        with Image.open(self.output) as image:
+            stride = (image.width + 6) // 7
+            height = image.height // 2
+            for index in range(12):
+                line, col = divmod(index, 7)
+                x, y = col * stride + 26, line * height
+                value = image.getpixel((x + 55, y + 89))[0]
+                self.assertAlmostEqual(value, (24 + 18 * index - 16) * 255 / 219, delta=5)
+                self.assertGreater(image.crop((x, y, x + 360, y + 18)).getextrema()[0][1], 100)
+
+    def test_frame_order_is_still_unambiguous(self):
+        self.clip("demo.mp4", "color=s=320x180:r=25")
+        for selection in ((4, 3), (5, 5), (-1, 0)):
+            with self.assertRaises(SystemExit):
+                self.extract("demo.mp4", *selection)
         self.assertFalse(self.output.exists())
 
     def test_portrait_layer_shows_background_through_transparency(self):
