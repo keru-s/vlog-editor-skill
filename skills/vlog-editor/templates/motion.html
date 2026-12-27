@@ -88,9 +88,13 @@ canvas { display: block; }
     letters(p.text, x, y + (p.text.h - p.h) / 2 + lift(0), paper, true);
     if (p.detail) letters(p.detail, x, y + (p.h - p.detail.h) / 2 + lift(.2), paper, true);
   }
-  function ticket(enter) {
+  function ticket(enter, frame) {
     const w = p.w, h = p.h, seam = w/2 - 122*s;
+    const timed = p.stamp_frame !== undefined;
+    const struck = timed && frame >= p.stamp_frame;
+    const press = struck ? (1 - clamp((frame - p.stamp_frame) / (fps * .16)))**3 : 0;
     local([p.center[0],p.center[1]+(1-enter)*h*.45], () => {
+      if (press) c.scale(1 - .026*press, 1 - .065*press);
       const card = new Path2D(), r = 15*s;
       card.moveTo(-w/2+r,-h/2);
       card.arc(seam,-h/2,13*s,Math.PI,0,true);
@@ -109,10 +113,11 @@ canvas { display: block; }
       const x = -61*s;
       letters(p.text, x, p.detail ? -(p.detail.h+14*s)/2 : 0, ink);
       if (p.detail) letters(p.detail, x, (p.text.h+14*s)/2, ink);
+      if (timed && !struck) return;
       local([seam+61*s,0], () => {
-        disk(0,0,43,paper); disk(0,0,39,accent); disk(0,0,35,paper);
+        disk(0,0,43,paper); disk(0,0,39,line); disk(0,0,35,paper);
         stroke([[-25,14],[-8,-13],[0,1],[10,-8],[24,14],[-25,14]],ink,4);
-        disk(11,-18,5,accent);
+        disk(11,-18,5,line);
       }, -.16 - .36*(1-enter),s);
     }, -.16*(1-enter));
   }
@@ -273,7 +278,7 @@ canvas { display: block; }
     if (p.kind === "route") route(t);
     if (p.kind === "reveal") reveal(t);
     if (p.kind === "title") title(enter);
-    if (p.kind === "ticket") ticket(enter);
+    if (p.kind === "ticket") ticket(enter,Math.round(now*fps));
     if (p.kind === "callout") callout(t,enter);
     if (p.kind === "ink") pencil(t);
     if (p.kind === "quote") quote(Math.round(now*fps));

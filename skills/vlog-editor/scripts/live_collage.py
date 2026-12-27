@@ -34,8 +34,8 @@ def probe(path):
     )["streams"]
 
 
-def inspect_source(path, trip, count=None):
-    """Inspect display geometry. Only a timed render needs a full source receipt."""
+def inspect_source(path, trip, count=None, *, native=False):
+    """Inspect display geometry, a 60p window, or an entire prepared CFR plate."""
     name = path.relative_to(trip).as_posix()
     streams = [
         stream
@@ -65,7 +65,7 @@ def inspect_source(path, trip, count=None):
     # Some exports omit SAR. A read-only thumbnail can show the stored
     # pixels with a warning. Never silently stretch a rendering input.
     sar = video.get("sample_aspect_ratio")
-    if sar != "1:1" and (count is not None or sar not in (None, "N/A")):
+    if sar != "1:1" and (native or count is not None or sar not in (None, "N/A")):
         raise ValueError(f"Prepare square pixels before using {name}")
     rotation = next(
         (
@@ -92,6 +92,12 @@ def inspect_source(path, trip, count=None):
         "source_fps": video["avg_frame_rate"],
         "source_color_range": video["color_range"],
     }
+    if native:
+        rate = Fraction(info["source_fps"])
+        frames = int(video.get("nb_frames", 0))
+        if rate <= 0 or frames < 2 or Fraction(video["r_frame_rate"]) != rate:
+            raise ValueError(f"Use a constant-rate plate with a known frame count: {name}")
+        return dict(info, native_frames=frames)
     if count is None:
         return dict(info, assumed_square_pixels=sar != "1:1")
     if video.get("duration_ts") not in (None, "N/A"):
@@ -104,10 +110,11 @@ def inspect_source(path, trip, count=None):
 @contextmanager
 def decoder(path, info, box, count):
     w, h = box[2:]
-    # FFmpeg autorotation runs before this filter chain. Preserve source presentation
-    # timing and use the common 60 fps clock without appending a still at EOF.
+    # A measured overlay must see exactly the same frames as its plate. Collages
+    # and bridges still use the common 60 fps clock, without padding at EOF.
+    clock = "" if "native_frames" in info else "fps=60:start_time=0:round=down:eof_action=round,"
     vf = (
-        "setpts=PTS-STARTPTS,fps=60:start_time=0:round=down:eof_action=round,"
+        f"setpts=PTS-STARTPTS,{clock}"
         f"scale={w}:{h}:flags=lanczos:"
         f"in_color_matrix=bt709:in_range={info['source_color_range']}:out_range=pc,"
         "setsar=1"

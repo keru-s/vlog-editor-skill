@@ -6,6 +6,8 @@ The following files retain their upstream licenses.
 | --- | --- | --- |
 | ZCOOL KuaiLe | [Google Fonts](https://github.com/googlefonts/zcool-kuaile) | [SIL OFL 1.1](assets/fonts/zcoolkuaile/OFL.txt) |
 | Zhi Mang Xing | [Google Fonts](https://github.com/googlefonts/zhimangxing) | [SIL OFL 1.1](assets/fonts/zhimangxing/OFL.txt) |
+| DM Serif Display Italic | [Google Fonts](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/dmserifdisplay) | [SIL OFL 1.1](assets/fonts/dmserifdisplay/OFL.txt) |
+| Barlow Condensed ExtraBold Italic | [Google Fonts](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/barlowcondensed) | [SIL OFL 1.1](assets/fonts/barlowcondensed/OFL.txt) |
 | HyperFrames overlay reference | [HeyGen](https://github.com/heygen-com/hyperframes) | [Apache 2.0](references/upstream/hyperframes/LICENSE) |
 | Video Shotcraft transition references | [Vincentwei1021](https://github.com/Vincentwei1021/video-shotcraft) | [Apache 2.0](references/upstream/video-shotcraft/LICENSE) |
 

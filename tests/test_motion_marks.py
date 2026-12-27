@@ -55,6 +55,17 @@ class SeekableMarks(unittest.TestCase):
         with Image.open(io.BytesIO(data)) as frame:
             return frame.convert("RGBA")
 
+    def test_ticket_marks_the_contact_frame_and_keeps_the_impression(self):
+        ticket = {"kind": "ticket", "text": "渡口"}
+        self.load({**ticket, "stamp_frame": 12})
+        before = self.frame(11)
+        self.assertNotEqual(before, self.frame(12))
+        settled = self.frame(21)
+        self.assertNotEqual(settled, before)
+        self.assertEqual(before, self.frame(11))
+        self.load(ticket)
+        self.assertEqual(settled, self.frame(21))
+
     def test_ink_tracks_the_subject_and_seeks_back_without_redrawing_noise(self):
         self.load(
             {

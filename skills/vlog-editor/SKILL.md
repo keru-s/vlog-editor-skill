@@ -1,6 +1,6 @@
 ---
 name: vlog-editor
-description: 旅行 Vlog 剪辑与素材管理。用于新建项目、整理照片和 Live、按事件或原声找片、拆解参考片、制作主题花字、实拍转场、明信片、旅行手账和 Live 拼图、在 Editroom 试剪或修改可编辑工程，以及核对导出。
+description: 旅行 Vlog 剪辑与素材管理。用于新建项目、整理照片和 Live、按事件或原声找片、拆解参考片、制作实景 MG 动画、主题花字、实拍转场、明信片、旅行手账和 Live 拼图、在 Editroom 试剪或修改可编辑工程，以及核对导出。
 license: MIT
 metadata:
   version: "0.6.0"

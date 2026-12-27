@@ -1,20 +1,21 @@
-"""Pass the outgoing image to a four-corner surface in the incoming shot."""
+"""Project artwork or an outgoing image onto a measured four-corner surface."""
 
 import math
 
 import numpy as np
-from bridge_contour import number, pair, smooth
+from bridge_contour import integer, keys, number, pair, smooth
+from motion_layout import line_mask, title_face
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 KINDS = frozenset({"focus_land", "surface_pullback", "flip"})
 FRAME = np.array([[0.0, 0.0], [1, 0], [1, 1], [0, 1]])
 
 
-def _plane(quad):
+def _plane(quad, *, margin=0):
     """Map the unit frame to a convex surface in normalized B coordinates."""
     if not isinstance(quad, list) or len(quad) != 4:
         raise ValueError("Supply quad in TL, TR, BR, BL order on shot B")
-    points = np.array([pair(p, "quad") for p in quad])
+    points = np.array([pair(p, "quad", -margin, 1 + margin) for p in quad])
     steps = np.roll(points, -1, axis=0) - points
     dx, dy = steps.T
     turns = dx * np.roll(dy, -1) - dy * np.roll(dx, -1)
@@ -53,36 +54,153 @@ def _warp(src, size, matrix):
     )
 
 
-def _lay(base, image, plane, opacity, shadow=None, lift=0):
-    """Filter the image at its projected size and leave room for the penumbra."""
-    w, h = base.size
-    corners = _corners(plane) * base.size
-    radius = min(w, h) * (0.001 + 0.018 * lift)
-    pad = 2
-    if shadow is not None:
-        dx, dy = (round(k * length * lift) for k, length in zip(shadow, base.size))
-        pad += math.ceil(4 * radius + max(abs(dx), abs(dy)))
+def _project(image, size, plane, pad):
+    """Rasterize just the surface, including any margin a moving shadow needs."""
+    w, h = size
+    corners = _corners(plane) * size
     x, y = np.floor(corners.min(axis=0)).astype(int) - pad
     right, bottom = np.ceil(corners.max(axis=0)).astype(int) + pad
+    if not pad:
+        x, y = max(0, x), max(0, y)
+        right, bottom = min(w, right), min(h, bottom)
+        if right <= x or bottom <= y:
+            return (0, 0), Image.new("RGBA", (1, 1))
     extent = (right - x, bottom - y)
 
     # Prefilter fine detail as A recedes. Warp with premultiplied alpha and
     # a non-ringing filter to keep high-contrast backgrounds out of the rim.
     edges = np.roll(corners, -1, axis=0) - corners
     width, height = np.linalg.norm(edges, axis=1).reshape(2, 2).max(axis=0)
-    raster = min(w, math.ceil(width)), min(h, math.ceil(height))
+    raster = min(image.width, math.ceil(width)), min(image.height, math.ceil(height))
     texture = image.resize(raster, Image.Resampling.LANCZOS).convert("RGBA")
     texture = ImageOps.expand(texture, 1)
     to_texture = np.array([[raster[0], 0, 1], [0, raster[1], 1], [0, 0, 1]])
     to_screen = np.array([[1 / w, 0, x / w], [0, 1 / h, y / h], [0, 0, 1]])
-    layer = _warp(texture, extent, to_texture @ np.linalg.inv(plane) @ to_screen)
+    return (x, y), _warp(texture, extent, to_texture @ np.linalg.inv(plane) @ to_screen)
+
+
+def pin_artwork(frame, artwork, quad, *, reference_luma=None):
+    """Return a straight-alpha layer for this frame's measured surface, without a shadow."""
+    if frame.mode != "RGB" or artwork.mode != "RGBA":
+        raise ValueError("Use an RGB frame and straight-alpha RGBA artwork")
+    pos, tile = _project(artwork, frame.size, _plane(quad, margin=1), 0)
+    if reference_luma is not None:
+        level = number(reference_luma, "reference_luma", 1, 255)
+        x, y = pos
+        surface = frame.crop((x, y, x + tile.width, y + tile.height))
+        gray = surface.convert("L")
+        light = np.asarray(gray, dtype=np.float32)
+        detail = light - np.asarray(gray.filter(ImageFilter.GaussianBlur(min(frame.size) / 270)))
+        gain = np.clip(0.25 + 0.75 * light / level + detail / 200, 0.45, 1.28)
+        pixels = np.array(tile)
+        pixels[:, :, :3] = np.minimum(pixels[:, :, :3] * gain[:, :, None], 255)
+        tile = Image.fromarray(pixels)
+    result = Image.new("RGBA", frame.size)
+    result.paste(tile, pos)
+    return result
+
+
+def surface_track(rows, count):
+    """Interpolate measured corners, not homographies. Hold the two endpoints."""
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Supply track as [[frame, quad], ...]")
+    times, poses = [], []
+    for index, quad in rows:
+        times.append(integer(index, "track frame", times[-1] + 1 if times else 0, count - 1))
+        _plane(quad, margin=1)
+        poses.append(np.asarray(quad))
+
+    def at(i):
+        k = np.searchsorted(times, i)
+        if not k or k == len(times):
+            return poses[0 if not k else -1].tolist()
+        t = (i - times[k-1]) / (times[k] - times[k-1])
+        return (poses[k-1] * (1 - t) + poses[k] * t).tolist()
+
+    return at
+
+
+def _print_sheet(spec, asset, size, panels):
+    if "text" not in spec:
+        with Image.open(asset("artwork")) as source:
+            if source.format != "PNG" or source.n_frames != 1:
+                raise ValueError("Use a single PNG sheet")
+            return source.convert("RGBA")
+
+    # Size the line once, using projected edge lengths at the end of the reveal.
+    # Each physical strip can then move independently without reflowing the text.
+    corners = np.array([track(b) for track, _, b, _, _ in panels]) * size
+    sides = np.linalg.norm(np.roll(corners, -1, axis=1) - corners, axis=2)
+    extent = np.array([sides[:, ::2].sum() / 2, sides[:, 1::2].mean()])
+    w, h = np.maximum(1, np.rint(extent * max(size) / max(extent)).astype(int))
+    mask = line_mask(spec["text"], title_face(spec, asset, "sport"), 0.92 * w, 0.84 * h)
+    sheet = Image.new("RGBA", (w, h), spec.get("ink", "#F3F0E8"))
+    alpha = Image.new("L", sheet.size)
+    alpha.paste(mask, ((w - mask.width) // 2, (h - mask.height) // 2))
+    sheet.putalpha(alpha)
+    return sheet
+
+
+def printed_panels(size, count, spec, asset):
+    """Split one typeset sheet at the physical seams and expose each strip in place."""
+    art_fields = {"text", "font", "ink"} if "text" in spec else {"artwork"}
+    keys(spec, {"kind", "panels", "reference_luma", "opacity"} | art_fields)
+    opacity = number(spec.get("opacity", 1), "opacity", 0, 1)
+    if not spec.get("panels"):
+        raise ValueError("Supply one or more measured panels")
+    panels = []
+    for panel in spec["panels"]:
+        keys(panel, {"track", "reveal", "erase"})
+        a, b = panel.get("reveal", [0, 0])
+        integer(a, "start", 0, count - 1)
+        integer(b, "end", a, count - 1)
+        c, d = panel.get("erase", [count, count])
+        integer(c, "erase start", b, count)
+        integer(d, "erase end", c, count)
+        panels.append((surface_track(panel.get("track"), count), a, b, c, d))
+    sheet = _print_sheet(spec, asset, size, panels)
+    stride = sheet.width / len(panels)
+    if stride < 1:
+        raise ValueError("The sheet is narrower than the number of panels")
+    strips = [sheet.crop((round(n * stride), 0, round((n + 1) * stride), sheet.height))
+              for n in range(len(panels))]
+
+    def draw(i, frame):
+        layer = Image.new("RGBA", size)
+        for art, (track, a, b, c, d) in zip(strips, panels):
+            if i < a or i >= d:
+                continue
+            face = art
+            if i < b or i >= c:
+                showing = i < b
+                t = (i - a) / (b - a) if showing else (i - c) / (d - c)
+                face = art.copy()
+                edge = round(art.width * smooth(t))
+                left, right = (edge, art.width) if showing else (0, edge)
+                face.paste((0, 0, 0, 0), (left, 0, right, art.height))
+            tile = pin_artwork(frame, face, track(i), reference_luma=spec.get("reference_luma"))
+            layer.alpha_composite(tile)
+        layer.putalpha(layer.getchannel("A").point(lambda x: round(x * opacity)))
+        return layer
+
+    return draw
+
+
+def _lay(base, image, plane, opacity, shadow=None, lift=0):
+    radius = min(base.size) * (0.001 + 0.018 * lift)
+    pad = 2
+    if shadow is not None:
+        dx, dy = (round(k * length * lift) for k, length in zip(shadow, base.size))
+        pad += math.ceil(4 * radius + max(abs(dx), abs(dy)))
+    (x, y), layer = _project(image, base.size, plane, pad)
     alpha = layer.getchannel("A")
     if opacity < 1:
         alpha = alpha.point([round(v * opacity) for v in range(256)])
     if shadow is not None:
         shade = alpha.filter(ImageFilter.GaussianBlur(radius))
         shade = shade.point([round(v * (0.46 - 0.21 * lift)) for v in range(256)])
-        base.paste((0, 0, 0), (x + dx, y + dy, right + dx, bottom + dy), shade)
+        left, top = x + dx, y + dy
+        base.paste((0, 0, 0), (left, top, left + layer.width, top + layer.height), shade)
     base.paste(layer, (x, y), alpha)
     return base
 

@@ -49,7 +49,9 @@
 
 ## 字体
 
-随技能附带 [站酷快乐体](../assets/fonts/zcoolkuaile/OFL.txt) 和 [钟齐志莽行书](../assets/fonts/zhimangxing/OFL.txt)，脚本直接读文件。需要更合题的字体时，在当前用户授权范围内从作者或正式字体库下载免费字体到该旅行项目内。核对实际用途、授权和随工程分发条件，保留来源、字体文件版本或摘要及许可原文。优先使用可明确核实的开放字体。授权不清就换字体。脚本可用 `--font` 指定项目内 TTF/OTF，缺字时换用覆盖完整文案的字库。交接前检查成品字形与依赖，使用透明层可避免其他机器字体替换。
+中文有 [站酷快乐体](../assets/fonts/zcoolkuaile/OFL.txt)（`round`）和 [钟齐志莽行书](../assets/fonts/zhimangxing/OFL.txt)（`brush`）。拉丁片名可试 [DM Serif Display Italic](../assets/fonts/dmserifdisplay/OFL.txt)（`display`），运动票根和号码可试 [Barlow Condensed ExtraBold Italic](../assets/fonts/barlowcondensed/OFL.txt)（`sport`）。四款随包附带。`scene_overlay` 和 `motion_overlay` 的设计用 `font` 选字形，前者也能按文字自动选。
+
+需要更合题的字体时，在当前用户授权范围内从作者或正式字体库下载免费字体到该旅行项目内。核对实际用途、授权和随工程分发条件，保留来源、字体文件版本或摘要及许可原文。优先使用可明确核实的开放字体。授权不清就换字体。`motion_graphics` 可用 `--font` 指定项目内 TTF/OTF，缺字时换用覆盖完整文案的字库。交接前检查成品字形与依赖，使用透明层可避免其他机器字体替换。
 
 ## 可执行的透明层
 

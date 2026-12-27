@@ -6,17 +6,21 @@ import math
 import re
 from pathlib import Path
 
-from PIL import ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path(__file__).resolve().parents[1] / "assets/fonts"
-FACES = {"brush": FONTS / "zhimangxing/ZhiMangXing-Regular.ttf",
-         "round": FONTS / "zcoolkuaile/ZCOOLKuaiLe-Regular.ttf"}
+FACES = {
+    "brush": FONTS / "zhimangxing/ZhiMangXing-Regular.ttf",
+    "round": FONTS / "zcoolkuaile/ZCOOLKuaiLe-Regular.ttf",
+    "display": FONTS / "dmserifdisplay/DMSerifDisplay-Italic.ttf",
+    "sport": FONTS / "barlowcondensed/BarlowCondensed-ExtraBoldItalic.ttf",
+}
 COLORS = {"paper": "#FFF9E6", "ink": "#082F45", "accent": "#FF6842", "line": "#FFD659"}
 FIELDS = {
     "route": {"from", "to", "points", "labels", "marker", "travel", "shape"},
     "reveal": {"text", "center", "edge", "rise", "detail"},
     "title": {"text", "detail", "center"},
-    "ticket": {"text", "detail", "center"},
+    "ticket": {"text", "detail", "center", "stamp_frame"},
     "callout": {"text", "center", "target"},
     "ink": {"points", "shape", "target", "curve"},
     "quote": {"text", "center", "marks"},
@@ -108,6 +112,60 @@ def pencil_path(points, shape):
     return loop
 
 
+def missing_glyph(font, raw):
+    missing = bytes(font.getmask(chr(0x10FFFF)))
+    for char in set(raw) - {" ", "\n", "　"}:
+        mask = font.getmask(char)
+        if not mask.getbbox() or bytes(mask) == missing:
+            return char
+    return None
+
+
+def scene_face(text, latin="sport", fallback="round"):
+    """Keep one typeface for the whole line, including accented place names."""
+    if not isinstance(text, str):
+        raise ValueError("Supply text for this label")
+    font = ImageFont.truetype(str(FACES[latin]), 100)
+    return FACES[fallback if missing_glyph(font, text) else latin]
+
+
+def title_face(spec, asset, latin):
+    if "font" not in spec:
+        return scene_face(spec.get("text"), latin, "brush")
+    if spec["font"] in tuple(FACES):
+        return FACES[spec["font"]]
+    return asset("font", {".otf", ".ttf"})
+
+
+def line_mask(text, path, width, height):
+    """Fit one line by its actual ink, including overshoots and negative bearings."""
+    if not isinstance(text, str) or not text.strip() or len(text.splitlines()) != 1:
+        raise ValueError("Use one visible line of text")
+    font = ImageFont.truetype(str(path), 128)
+    if char := missing_glyph(font, text):
+        raise ValueError(f"Missing glyph in {path.name}: {char!r}")
+    x, y, r, b = font.getbbox(text)
+    scale = min(width / (r - x), height / (b - y))
+    font = font.font_variant(size=max(1, round(128 * scale)))
+    x, y, r, b = font.getbbox(text)
+    mask = Image.new("L", (r - x, b - y))
+    ImageDraw.Draw(mask).text((-x, -y), text, font=font, fill=255)
+    return mask.crop(mask.getbbox())
+
+
+def edge_samples(edge):
+    """Even horizontal spacing, with as many timed surveys as the shot needs."""
+    if not isinstance(edge, list) or not edge:
+        raise ValueError("Supply edge keyframes [time, left height, ..., right height]")
+    previous = -1
+    for row in edge:
+        if (not isinstance(row, list) or len(row) < 3 or len(row) != len(edge[0])
+                or not all(map(unit, row)) or row[0] <= previous):
+            raise ValueError("Use increasing times and equal counts of normalized edge samples")
+        previous = row[0]
+    return edge
+
+
 def layout(design, size, frames):
     if not isinstance(design, dict) or design.get("kind") not in tuple(FIELDS):
         raise ValueError("Choose kind " + ", ".join(FIELDS))
@@ -123,7 +181,7 @@ def layout(design, size, frames):
         raise ValueError("Use #RRGGBB colors")
     face = design.get("font", "brush" if kind in ("title", "reveal") else "round")
     if face not in tuple(FACES):
-        raise ValueError("Use font brush or round")
+        raise ValueError("Choose font " + ", ".join(FACES))
     if kind == "ink":
         face = None
     else:
@@ -147,11 +205,8 @@ def layout(design, size, frames):
         lines = raw.strip().split("\n")
         if not all(line.strip() for line in lines):
             raise ValueError("Remove blank lines")
-        missing = bytes(font.getmask(chr(0x10FFFF)))
-        for char in set(raw) - {" ", "\n", "　"}:
-            mask = font.getmask(char)
-            if not mask.getbbox() or bytes(mask) == missing:
-                raise ValueError(f"Missing glyph in {face}: {char!r}")
+        if char := missing_glyph(font, raw):
+            raise ValueError(f"Missing glyph in {face}: {char!r}")
         measure = max(font.getlength(line) for line in lines) / 100
         actual = min(px * scale, max_width / measure)
         if actual < px * scale:
@@ -245,16 +300,8 @@ def layout(design, size, frames):
             detail = plan["detail"] = label("detail", 51 if kind == "title" else 44, maximum)
             w, h = max(w, detail["w"]), h + detail["h"] + 14 * scale
         if kind == "reveal":
-            edge = plan["edge"] = design.get("edge")
-            if not isinstance(edge, list) or not edge:
-                raise ValueError("Supply edge keyframes [time, left height, ..., right height]")
-            previous = -1
-            for row in edge:
-                if (not isinstance(row, list) or len(row) < 3 or len(row) != len(edge[0])
-                        or not all(map(unit, row)) or row[0] <= previous):
-                    raise ValueError("Use increasing times and equal counts of normalized edge samples")
-                previous = row[0]
-                cues.append(previous)
+            edge = plan["edge"] = edge_samples(design.get("edge"))
+            cues.extend(row[0] for row in edge)
             rise = design.get("rise")
             if "rise" in design and not unit(rise):
                 raise ValueError("Use rise in [0,1]")
@@ -262,6 +309,15 @@ def layout(design, size, frames):
                             max(0, max(edge[0][1:]) * height - center[1] + h / 2))
         elif kind == "ticket":
             w, h = w + 186 * scale, max(188 * scale, h + 56 * scale)
+            plan["line"] = design.get("line", colors["accent"])
+            if "stamp_frame" in design:
+                hit = design["stamp_frame"]
+                if type(hit) is not int or not 0 < hit < frames - 1:
+                    raise ValueError("stamp_frame must be on a visible frame of the ticket")
+                plan["stamp_frame"] = hit
+                cues.extend([(hit - 1) / (frames - 1), hit / (frames - 1)])
+                if not hold[0] <= hit / (frames - 1) <= hold[1]:
+                    warnings.append("Stamp lands while the ticket is entering or leaving")
         elif kind == "callout":
             w, h = w + 54 * scale, h + 16 * scale
         elif kind == "quote":

@@ -20,6 +20,8 @@ Agent 负责看、听、选片和设计剪法。脚本保存素材身份、时�
 
 还可以这样试。
 
+- 湖边低机位拍到浪花扑过来，让[片名从山后升起](skills/vlog-editor/references/compositing.md#水面接住标题)，倒影跟着水纹动，浪花盖住字时收尾。
+- 验票声响起时落印，[翻过票根接到实拍弯道](skills/vlog-editor/references/compositing.md#从票背接到路面)。到站后让一张笑脸收进同款票根。
 - 两段车窗外的树都向左掠过，试[顺着运动甩镜](skills/vlog-editor/references/scene-bridges.md#顺着运动或纸边换景)。照片和票根换页时可以撕开纸边。
 - 给 0.5 秒的短 Live 在两秒拼图里[单独定入点](skills/vlog-editor/references/live-photo.md#试排和定制)，或让照片里的湖水继续动。
 - 同伴连喊两次“快看”，在[第二句下划一笔](skills/vlog-editor/references/hyperframes.md#手绘线和原声强调)。已有 HyperFrames 的团队可以接收独立动画源包。
@@ -47,7 +49,7 @@ ffmpeg -version
 ffprobe -version
 ```
 
-默认 Python 依赖只有 PyYAML，用于读取和创建 PROJECT.md。两款中文字体随包附带。按[工作区命令](skills/vlog-editor/references/setup.md#包装按需安装)取帧时只增装 Pillow，渲染时选装 graphics 或 browser。仅网页动画与地点角标需要本机 Chrome 或 Chromium。无需下载模型。素材理解取决于当前 Agent 实际能获取的音画。未获准外传时留在本机，无法查看或听取的部分列为缺口。
+默认 Python 依赖只有 PyYAML，用于读取和创建 PROJECT.md。随包附带两款中文字体和两款拉丁字体。按[工作区命令](skills/vlog-editor/references/setup.md#包装按需安装)取帧时只增装 Pillow，渲染时选装 graphics 或 browser。仅网页动画与地点角标需要本机 Chrome 或 Chromium。无需下载模型。素材理解取决于当前 Agent 实际能获取的音画。未获准外传时留在本机，无法查看或听取的部分列为缺口。
 
 ## 第一次剪片
 

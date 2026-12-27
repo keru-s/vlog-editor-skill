@@ -410,6 +410,27 @@ def _encode(dest, args, size, kind, colors, n, label=None):
         animator = arc_lettering.build(label, size, n, args.center, **motion_options(args))
     elif kind in letter_motion.KINDS:
         animator = letter_motion.build(kind, label, size, n, args.center, **motion_options(args))
+
+    def frames():
+        for i in range(n):
+            frame = (
+                animator(i) if animator else
+                title(kind, label, size, i, n, args.center)
+                if label is not None else wipe(kind, size, i, n, colors)
+            )
+            if i in (0, n - 1, n // 2 - 1, n // 2):
+                lo, hi = frame.getchannel("A").getextrema()
+                if (i in (0, n - 1) and hi) or (
+                    i in (n // 2 - 1, n // 2) and (not hi or (label is None and lo < 255))
+                ):
+                    raise ValueError(f"Alpha validation failed at {i}")
+            yield frame
+
+    encode_alpha(dest, size, 60, n, frames())
+
+
+def encode_alpha(dest, size, rate, n, frames):
+    """Publish a silent 4444 layer only after checking the stream on disk."""
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         out = Path(tmp) / "layer.mov"
         cmd = [
@@ -424,7 +445,7 @@ def _encode(dest, args, size, kind, colors, n, label=None):
             "-s:v",
             f"{size[0]}x{size[1]}",
             "-framerate",
-            "60",
+            str(rate),
             "-i",
             "pipe:0",
             "-an",
@@ -447,18 +468,9 @@ def _encode(dest, args, size, kind, colors, n, label=None):
             str(out),
         ]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
-            for i in range(n):
-                frame = (
-                    animator(i) if animator else
-                    title(kind, label, size, i, n, args.center)
-                    if label is not None else wipe(kind, size, i, n, colors)
-                )
-                if i in (0, n - 1, n // 2 - 1, n // 2):
-                    lo, hi = frame.getchannel("A").getextrema()
-                    if (i in (0, n - 1) and hi) or (
-                        i in (n // 2 - 1, n // 2) and (not hi or (label is None and lo < 255))
-                    ):
-                        raise ValueError(f"Alpha validation failed at {i}")
+            for frame in frames:
+                if frame.mode != "RGBA" or frame.size != size:
+                    raise ValueError("Expected a full-size RGBA layer")
                 proc.stdin.write(frame.tobytes())
         if proc.returncode:
             raise RuntimeError("FFmpeg encoding failed")
@@ -467,7 +479,7 @@ def _encode(dest, args, size, kind, colors, n, label=None):
         )["streams"][0]
         if (
             (s["width"], s["height"]) != size
-            or Fraction(s["avg_frame_rate"]) != 60
+            or Fraction(s["avg_frame_rate"]) != rate
             or int(s["nb_frames"]) != n
             or not s["pix_fmt"].startswith("yuva444")
             or s["profile"] != "4444"
