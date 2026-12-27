@@ -1,4 +1,4 @@
-# 开发中
+# vlog-editor 0.7.0
 
 - [原生视频理解](../skills/vlog-editor/references/media-library.md#原生视频理解)按完整事件看听。建库取消固定切段和采样间隔，画面与原声可以分别记录实际范围。工具无法提供帧时间或版本号时可以省略。
 - 已有库无需重建。`media_library status --review-samples` 可找出只有采样依据的画面，继续保留实听记录。联合搜索按已看区间或实际采样点匹配声音。新写入 `visual_ranges` 后，请用支持该字段的版本查询，旧版会把整条记录都计为已看。

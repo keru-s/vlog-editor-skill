@@ -3,7 +3,7 @@ name: vlog-editor
 description: 旅行 Vlog 配乐混剪与日常记录，在 Editroom 试剪、从头重剪或局部修订。也用于看听旅行原片、选剪点、新建项目、素材建库、按事件或原声找片、拆解参考片、制作实景 MG 动画、主题花字、实拍转场、明信片、旅行手账和 Live 拼图、诊断成片与核对导出。
 license: MIT
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # 旅行 Vlog
