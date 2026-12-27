@@ -1,3 +1,10 @@
+# vlog-editor 0.8.0
+
+- [整段修订](../skills/vlog-editor/references/editroom.md#整段收口)可以用 `remove_range` 一次剪去一段并收口，用 `insert_gap` 给新镜头让位。默认影响所有未锁轨。保留连续配乐时请明确选轨，剪后单独核对章节标记和入出点。
+- `room status --summary` 查看工程概况，`--span` 只看剪点附近。保存后用 `room_diff` 按区间汇总完整平移和删除的片段，单独检查跨界裁切和其他变化。
+- [批量操作](../skills/vlog-editor/references/editroom.md#按目的选命令)优先用 Editroom 原生列表。不同参数可用对象数组连续铺镜头、调音或设置样式。中途失败会停在当前项，复核后从未完成处继续。
+- 支持工程内搜索、转录、取帧、定格、倒放和撤销重做。修复 Editroom 1.6 添加视频后因回执缺少片段类型而误报失败的问题。
+
 # vlog-editor 0.7.0
 
 - [原生视频理解](../skills/vlog-editor/references/media-library.md#原生视频理解)按完整事件看听。建库取消固定切段和采样间隔，画面与原声可以分别记录实际范围。工具无法提供帧时间或版本号时可以省略。
