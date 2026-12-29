@@ -8,6 +8,8 @@
 
 ## 让镜头带出包装
 
+如果前几条搜索结果全是同一机位，可以用 [`search --variety --brief`](skills/vlog-editor/references/media-library.md#检索与修订) 在同场轮流看不同来源、景别和声音。看看[同一班电车的两种剪法](skills/vlog-editor/references/shot-sequences.md#同一班电车的两种剪法)，一次把注意力留给等车的人，一次让海在车后突然出现。
+
 > “浪扑上来的时候别切掉朋友的笑声。让下一镜的水面从浪花里露出来，旅途中的照片可以翻成手账。”
 
 先找现场的动势、声音和留白。[创作入口](skills/vlog-editor/references/creative.md)给出几种可以直接试的剪法。喜欢哪一种，就替换自己的画面、文字和节奏。

@@ -115,11 +115,56 @@ class LibraryTest(unittest.TestCase):
         self.assertRaises(ValueError, self.call, "search", query=["海滩", " "], event="day1-water")
         self.assertRaises(ValueError, self.call, "lookup", asset=last["asset_no"], brief=True)
 
+    def test_variety_surfaces_other_views_and_sound_without_losing_a_take(self):
+        other = self.media / "近岸.mov"
+        other.write_bytes(b"second fixture")
+        self.call("refresh")
+        event = self.v["events"][0]
+        wide = {**self.v, "people": "absent", "shot_scale": "全景", "visual": "浪花盖住栈桥"}
+        takes = [{**wide, "start": i, "end": i + 1, "evidence": {"method": "fixture", "visual_ranges": [[i, i + 1]]}}
+                 for i in range(3)]
+        hand = {**self.v, "start": 3, "end": 4, "visual": "抓住栏杆", "subject": "手", "people": "present",
+                "shot_scale": "特写", "lens": "长焦", "highlight": "normal", "reason": "手指突然收紧",
+                "evidence": {"method": "fixture", "frame_times": [3.5]}}
+        self.add(*takes, hand, {**self.a, "events": [event]}, self.p,
+                 {**wide, "relative_path": other.name, "source_fingerprint": fp(other)})
+        cmd = [sys.executable, "-B", catalog.__file__, "search", "--project", self.project,
+               "--event", event, "--brief", "--variety", "--limit", "4"]
+        first = json.loads(subprocess.check_output(cmd))
+        notes = [x["summary"][0] for x in first["matches"]]
+        self.assertEqual({n.get("shot_scale") for n in notes}, {"全景", "特写", None})
+        self.assertIn("photo", {x["kind"] for x in first["matches"]})
+        self.assertTrue(any(n.get("sound") == "同伴的笑声" for n in notes))
+        close, = [n for n in notes if n.get("shot_scale") == "特写"]
+        self.assertTrue(close["sampled_only"])
+        for key in ("subject", "people", "lens", "reason"):
+            self.assertEqual(close[key], hand[key])
+        rest = self.call("search", event=event, brief=True, variety=True, offset=first["next_offset"])
+        self.assertEqual(rest["matches"][0]["relative_path"], other.name)
+        plain = self.call("search", event=event, brief=True)["matches"]
+        self.assertCountEqual(first["matches"] + rest["matches"], plain)
+        self.assertIsNone(rest["next_offset"])
+        self.assertRaises(ValueError, self.call, "status", variety=True)
+
+    def test_variety_keeps_query_turns_and_respects_new_exclusions(self):
+        self.add(self.v, self.a, self.p)
+        options = {"query": ["海滩", "笑声", "踩水"], "variety": True, "brief": True}
+        hits = self.call("search", **options)["matches"]
+        self.assertEqual([h["via"] for h in hits], ["海滩", "笑声", "海滩"])
+        write_jsonl(self.project / "analysis/decisions/reject.jsonl", [
+            {"relative_path": self.video.name, "start": 3.99, "end": 4.01, "status": "drop"}])
+        photo, = self.call("search", **options)["matches"]
+        self.assertEqual(photo["kind"], "photo")
+        self.photo.write_bytes(b"new photo")
+        stale = self.call("search", **options)
+        self.assertEqual(stale["refresh"], [self.photo.name])
+        self.assertFalse(stale["matches"])
+
     def test_alternatives_preserve_support_and_recheck_exclusions(self):
         self.a["evidence"].update(audio_ranges=[[0, 1]], transcript_ranges=[[1, 4]])
         self.a.update(transcript="到了" * 80, uncertainty="说话人不明", events=["day1-water"])
         self.add(self.v, self.a, self.p)
-        options = dict(query=["笑声 到了", "踩水 笑声", "到了"], event="day1-water", brief=True)
+        options = {"query": ["笑声 到了", "踩水 笑声", "到了"], "event": "day1-water", "brief": True}
         with patch("subprocess.run", side_effect=AssertionError("no decoding")):
             joint, words = self.call("search", **options)["matches"]
             self.assertEqual(len(joint["summary"]), 2)

@@ -15,7 +15,7 @@ from inventory import refresh_library
 from library_coverage import allowed, coverage, review_jobs, seconds, validate
 from library_ids import active, current
 from library_marks import MARKS, channel, index_text
-from library_search import interleave, normalize, related, synopsis
+from library_search import interleave, normalize, related, synopsis, varied
 from motion_photo import MOTION_SUFFIX
 
 HIGHLIGHTS = ("high", "normal", "weak")
@@ -344,7 +344,7 @@ def find_groups(db, root, drops, motions, shared, terms, event, highlight, stale
             yield hit
 
 
-def search(db, root, drops, query, event, limit, offset, highlight=None, brief=False):
+def search(db, root, drops, query, event, limit, offset, highlight=None, brief=False, variety=False):
     queries = (query or [""]) if isinstance(query, list) else [query]
     motions = embedded(db)
     shared = event_pairs(db, motions, drops, event) if event else set()
@@ -355,7 +355,7 @@ def search(db, root, drops, query, event, limit, offset, highlight=None, brief=F
             raise ValueError("Provide keywords per group, an exact event or a highlight rating")
         if terms not in streams:
             stream = find_groups(db, root, drops, motions, shared, terms, event, highlight, stale)
-            streams[terms] = (phrase, stream)
+            streams[terms] = (phrase, varied(stream) if variety else stream)
     groups = list(streams.values())
     results = interleave(groups) if len(queries) > 1 else groups[0][1]
     matches = []
@@ -369,11 +369,11 @@ def search(db, root, drops, query, event, limit, offset, highlight=None, brief=F
 
 
 def execute(project, command, *, asset=None, observations=None, decisions=(), query="", event=None,
-            highlight=None, limit=20, offset=0, brief=False, review_samples=False):
+            highlight=None, limit=20, offset=0, brief=False, review_samples=False, variety=False):
     if review_samples and command != "status":
         raise ValueError("Use --review-samples with status")
-    if brief and command != "search":
-        raise ValueError("Use --brief with search")
+    if (brief or variety) and command != "search":
+        raise ValueError("Use --brief and --variety only with search")
     if highlight is not None and (command != "search" or highlight not in HIGHLIGHTS):
         raise ValueError("Use --highlight high, normal or weak with search")
     if limit < 1 or offset < 0:
@@ -410,7 +410,7 @@ def execute(project, command, *, asset=None, observations=None, decisions=(), qu
                 return library_ids.bind(db, root, rows)
             return (save if command == "add" else enrich)(db, root, drops, rows)
         if command == "search":
-            return search(db, root, drops, query, event, limit, offset, highlight, brief)
+            return search(db, root, drops, query, event, limit, offset, highlight, brief, variety)
         raise ValueError("Invalid command")
 
 
@@ -437,6 +437,8 @@ def main():
     find = command("search", "Find evidence by text, event or rating", pages=True)
     find.add_argument("--query", action="append", default=[], help="All words required. Repeat for alternatives")
     find.add_argument("--brief", action="store_true", help="Short results with source times")
+    find.add_argument("--variety", action="store_true",
+                      help="Rotate matches by media, channel, people, shot scale and file within each query")
     find.add_argument("--event", help="Exact event ID")
     find.add_argument("--highlight", choices=HIGHLIGHTS)
     args = parser.parse_args()

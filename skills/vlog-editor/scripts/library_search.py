@@ -1,4 +1,6 @@
 """Match each search term at the source times supported by its evidence."""
+from collections import deque
+
 from library_marks import CHANNELS, LABELS, MARKS, channel, normalize
 
 HIGHLIGHT = object()
@@ -77,6 +79,28 @@ def related(rows, terms, event, *, shared=False, highlight=None):
     return matches
 
 
+def _round_robin(groups):
+    pending = deque(map(iter, groups))
+    while pending:
+        group = pending.popleft()
+        hit = next(group, None)
+        if hit is not None:
+            yield hit
+            pending.append(group)
+
+
+def varied(hits):
+    """Rotate between recorded perspectives, then files within each. Keep all source windows."""
+    groups = {}
+    for hit in hits:
+        notes = hit["observations"]
+        view = frozenset((channel(row), row.get("people", "unknown"), normalize(row.get("shot_scale", "")).strip())
+                         for row in notes)
+        files = groups.setdefault((hit["kind"], view), {})
+        files.setdefault(notes[0]["relative_path"], []).append(hit)
+    yield from _round_robin(_round_robin(files.values()) for files in groups.values())
+
+
 def interleave(streams):
     """Give each intent a turn. A repeated hit must not consume its turn or a page slot."""
     seen = set()
@@ -101,8 +125,8 @@ def synopsis(hit):
     summary.update(relative_path=first["relative_path"], source_fingerprint=first["source_fingerprint"])
     notes = []
     for row in hit["observations"]:
-        note = {k: row[k] for k in ("start", "end", "events", "highlight", "uncertainty") if k in row}
-        for field in CHANNELS:
+        note = {k: row[k] for k in ("start", "end", "events", "uncertainty") if k in row}
+        for field in (*CHANNELS, *MARKS):
             if field in row:
                 value = row[field]
                 note[field] = value if len(value) <= 80 else value[:79] + "…"
