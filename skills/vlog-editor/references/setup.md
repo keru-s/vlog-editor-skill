@@ -21,7 +21,7 @@ vlog() {
 }
 ```
 
-只检查环境时查看文件、`uv --version`、`ffmpeg -version`、`ffprobe -version` 和已有环境的 Python 与 PyYAML。缺项只报告。获准安装时运行下列命令，Python 环境留在工作区。仅建库不需要启动编辑器。
+只检查环境时查看文件、`uv --version`、`ffmpeg -version`、`ffprobe -version` 和已有环境的 Python 与 PyYAML。缺项只报告。获准安装时运行下列命令，Python 环境留在工作区。安装和环境检查时，可列出当前会话发现的编辑器及 MCP 工具，区分“已发现”和“已接通”。不启动编辑器，实际剪辑时再按[任务选择编辑器](edit-handoff.md#选择编辑器)。
 
 ```sh
 uv sync --project "$VLOG_SKILL" --frozen --python 3.12

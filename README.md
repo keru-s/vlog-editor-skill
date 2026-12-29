@@ -1,6 +1,6 @@
 # vlog-editor
 
-把旅行照片、Live、视频和现场声整理成可搜索的素材库，按源秒找到一句话，再剪成能继续修改的 Editroom 工程。
+把旅行照片、Live、视频和现场声整理成可搜索的素材库，按源秒找到一句话，再剪成可继续修改的 Editroom 或达芬奇工程。
 
 > “我记得有人在船上说『鞋湿了』。先找出这句原声和当时的画面，告诉我在哪个文件的第几秒。”
 
@@ -33,7 +33,7 @@
 
 > 请读 https://github.com/keru-s/vlog-editor-skill 的 AGENTS.md，在我的剪辑工作区安装 vlog-editor，检查环境，先别扫描素材。
 
-手动安装需要 [Node.js 与 npx](https://nodejs.org/en/download)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [FFmpeg、ffprobe](https://ffmpeg.org/download.html)。主要验证环境为 Apple Silicon Mac、macOS 14 及以上和 Codex。只有操作剪辑工程需要 [Editroom](https://github.com/robbietilton/Editroom/releases/latest)。
+手动安装需要 [Node.js 与 npx](https://nodejs.org/en/download)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [FFmpeg、ffprobe](https://ffmpeg.org/download.html)。主要验证环境为 Apple Silicon Mac、macOS 14 及以上和 Codex。建库和选片无需编辑器。试剪默认用 [Editroom](https://github.com/robbietilton/Editroom/releases/latest)。精剪优先用当前 Agent 已接通的 [DaVinci Resolve MCP](skills/vlog-editor/references/resolve.md)，没有达芬奇可继续用 Editroom。
 
 在原片和源码之外选择一个剪辑工作区。已安装 Homebrew 时可用 `brew install node uv ffmpeg` 准备工具。
 
@@ -58,11 +58,12 @@ ffprobe -version
 - **建项目**　“$vlog-editor 这趟叫海边周末，先建项目，别扫描。”
 - **整理**　“给这次旅行获准的照片、视频和原声建库，按事件关联。告诉我还缺什么。”
 - **试剪**　“剪一分钟，从等船开始，让汽笛声在结尾回来。保留竖拍的完整画面，交 Demo 和可编辑工程。”
+- **精剪**　“这版 Demo 确认了。保留烟花这一段，精修全片的色彩、声音和花字。”
 - **修订**　“只降低第二段音乐的音量，保留所有剪点、对白和画面。”
 
-原片只读。项目配置、素材库、人工决定、工程和生成物留在本地 projects/，请单独备份。技术扫描无法代替内容理解。剪辑时先探测 Editroom 的实际工具和参数。原生 Windows 未适配。
+原片只读。项目配置、素材库、人工决定、Editroom 工程和生成物留在本地 `projects/`。达芬奇工程保存在选定项目库，备份时一并保留外部依赖。技术扫描无法代替内容理解。进入精剪时，Agent 先[检测实际连接](skills/vlog-editor/references/edit-handoff.md#选择编辑器)。从 Editroom 转到达芬奇会保留原工程，按原件、独立音轨和图层重建并对照确认版。局部修订继续用原编辑器。原生 Windows 未适配。
 
-[Agent 入门](AGENTS.md) · [工作流程](skills/vlog-editor/SKILL.md) · [环境与新项目](skills/vlog-editor/references/setup.md) · [建库与检索](skills/vlog-editor/references/media-library.md) · [工程操作](skills/vlog-editor/references/editroom.md) · [版本变化](docs/changes.md)
+[Agent 入门](AGENTS.md) · [工作流程](skills/vlog-editor/SKILL.md) · [环境与新项目](skills/vlog-editor/references/setup.md) · [建库与检索](skills/vlog-editor/references/media-library.md) · [Editroom](skills/vlog-editor/references/editroom.md) · [达芬奇 MCP](skills/vlog-editor/references/resolve.md) · [版本变化](docs/changes.md)
 
 ## 开发
 

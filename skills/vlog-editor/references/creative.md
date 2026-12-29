@@ -53,4 +53,4 @@ vlog motion_graphics pop "$D/reaction.mov" --text '浪来啦！' \
 
 按[原件检查](media-library.md#反馈与取用)逐层核实画面、音频、定格、遮罩和前后余量，再准备同一项目里的已选片段。渲染器不读取人工决定。`--reuse` 只验证同路径的输入、参数和产物，无法证明今天仍获准使用。重新取用前复核来源，跨版本按[共享资产](shared-assets.md)登记。
 
-保留设计、命令、回执与[音画映射](edit-handoff.md)，改版用新文件名。按 [Editroom](editroom.md) 回读工程，检查实际剪点、透明边缘、字幕和原声，最后看[交付文件](delivery.md)。预览不能替代正式输出。
+保留设计、命令、回执与[音画映射](edit-handoff.md)，改版用新文件名。按[所用编辑器](edit-handoff.md#选择编辑器)回读工程，检查实际剪点、透明边缘、字幕和原声，最后看[交付文件](delivery.md)。预览不能替代正式输出。

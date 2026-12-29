@@ -28,4 +28,4 @@ vlog shared_assets register --project "$P" --input "$P/plan.json"
 
 ## 清理前核对
 
-确认全部保留版本、工程、原件、嵌套依赖、配方和可编辑源。只为已登记资产生成计划，用 `vlog shared_assets cleanup-plan --project "$P" --input "$P/cleanup.json"`。输入形如 `{"complete":true,"references":{"主工程":["保留的资产ID"]},"candidates":["拟清理的资产ID"]}`。逐个列出所有引用范围，未核全时不要声明 complete。命令不会删除文件。获准后仍须重新核对路径、指纹和恢复办法。无法确认的文件留在原处。
+确认全部保留版本、工程、原件、嵌套依赖、配方和可编辑源。跨编辑器时同时核对保留的 .room、Resolve 各时间线、媒体池和 Fusion 引用。只为已登记资产生成计划，用 `vlog shared_assets cleanup-plan --project "$P" --input "$P/cleanup.json"`。输入形如 `{"complete":true,"references":{"主工程":["保留的资产ID"]},"candidates":["拟清理的资产ID"]}`。逐个列出所有引用范围，未核全时不要声明 complete。命令不会删除文件。获准后仍须重新核对路径、指纹和恢复办法。无法确认的文件留在原处。
